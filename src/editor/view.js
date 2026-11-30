@@ -1,6 +1,6 @@
 import { KEYS } from '../actions/keys.js';
 import { parseAction } from '../actions/parse.js';
-import { CUSTOM_MODE_IDS, DEFAULT_BUTTONS, DEFAULT_PAD, DEFAULT_STREAMING, DIRECTIONS, FIXED_MODES } from '../config/catalogs.js';
+import { CUSTOM_MODE_IDS, DEFAULT_BUTTONS, DEFAULT_PAD, DEFAULT_STREAMING, DIRECTIONS, FIXED_MODES, HEADER_BUTTONS } from '../config/catalogs.js';
 import { normalizePlatform } from '../config/normalize.js';
 import { actionSchema, actionToForm } from './action-form.js';
 import { ACTION_UI_TYPES, ALL_ACTION_TYPES, BRANDS, BRAND_ACTION_TYPES, BUTTON_LABELS, DEFAULT_MODES, DIRECTION_LABELS, SOURCE_OPTIONS, STEP_ACTION_TYPES, STYLE_OPTIONS, THEME_OPTIONS, TV_PLATFORM_OPTIONS } from './catalogs.js';
@@ -89,7 +89,10 @@ function padNodes(config, basePath, key, depth, { allowDefault }) {
   return nodes;
 }
 
+const HEADER_EXTRAS = HEADER_BUTTONS.filter((id) => id !== 'top_left');
+
 function describeDefaultButton(id) {
+  if (!DEFAULT_BUTTONS[id]) return 'sin acción';
   const action = parseAction(DEFAULT_BUTTONS[id].action);
   if (id === 'power') return 'encender/apagar la TV';
   return action?.type === 'key' ? `tecla ${KEYS[action.key].label}` : 'sin acción';
@@ -217,31 +220,64 @@ function settingsNodes(config, base, kp, depth, ctx, override) {
     const head = { kind: 'heading', key: `${kp}bt`, depth, level, text: override ? 'Botones propios' : 'Botones',
       actions: override ? [{ label: '✕', title: 'Usar los botones globales', op: { op: 'delete', path: [...base, 'buttons'] } }] : undefined };
     const buttons = getPath(config, [...base, 'buttons']) ?? {};
+    const inherited = override && isPlainObject(config.buttons) ? config.buttons : {};
     const children = [];
     const changed = [];
-    for (const id of Object.keys(DEFAULT_BUTTONS)) {
+    const headerFields = [
+      { name: 'label', label: 'Etiqueta', helper: 'Texto al dejar el dedo encima y para lectores de pantalla. Ej.: Modo arte.', selector: { text: {} } },
+      { name: 'color', label: 'Color', helper: '#7c4dff o 124, 77, 255. Vacío = el color de su posición. Solo se pinta si hay más de un botón arriba.', selector: { text: {} } },
+    ];
+    const effective = (id) => (id in buttons ? buttons[id] : inherited[id]);
+    const ids = ['top_left', ...HEADER_EXTRAS, ...Object.keys(DEFAULT_BUTTONS).filter((id) => id !== 'top_left')];
+    for (const id of ids) {
+      if (id === 'power') children.push(...addHeaderNode());
       const bKey = `${kp}bt.${id}`;
+      const extra = HEADER_EXTRAS.includes(id);
       const entry = buttons[id];
-      if (entry === undefined) {
-        children.push({ kind: 'heading', key: bKey, depth, level: 'item', text: `${BUTTON_LABELS[id]}: ${describeDefaultButton(id)}`,
-          actions: [{ label: 'Personalizar', op: { op: 'set', path: [...base, 'buttons', id], value: {}, open: bKey } }] });
+      const fromGlobal = override && !(id in buttons) && inherited[id] != null;
+      if (extra && effective(id) == null) {
+        if (override && entry === null && inherited[id] != null) {
+          children.push({ kind: 'heading', key: bKey, depth, level: 'item', text: `${BUTTON_LABELS[id]}: oculto en esta TV`,
+            actions: [{ label: 'Restablecer', title: 'Usar el de la config global', op: { op: 'delete', path: [...base, 'buttons', id] } }] });
+        }
         continue;
       }
-      changed.push(BUTTON_LABELS[id]);
-      const bHead = { kind: 'heading', key: bKey, depth, level: 2, text: BUTTON_LABELS[id],
-        actions: [{ label: 'Restablecer', title: 'Volver al predeterminado', op: { op: 'delete', path: [...base, 'buttons', id] } }] };
+      if (entry === undefined) {
+        const text = fromGlobal ? 'como en la config global' : describeDefaultButton(id);
+        const actions = [{ label: 'Personalizar', op: { op: 'set', path: [...base, 'buttons', id], value: clone(fromGlobal ? inherited[id] : {}), open: bKey } }];
+        if (extra) actions.push({ label: '✕', title: 'Quitar en esta TV', op: { op: 'set', path: [...base, 'buttons', id], value: null } });
+        children.push({ kind: 'heading', key: bKey, depth, level: 'item', text: `${BUTTON_LABELS[id]}: ${text}`, actions });
+        continue;
+      }
+      changed.push(entry?.label || BUTTON_LABELS[id]);
+      const remove = extra
+        ? { label: '✕', title: 'Quitar este botón', op: override && inherited[id] != null
+          ? { op: 'set', path: [...base, 'buttons', id], value: null }
+          : { op: 'delete', path: [...base, 'buttons', id] } }
+        : { label: 'Restablecer', title: 'Volver al predeterminado', op: { op: 'delete', path: [...base, 'buttons', id] } };
+      const bHead = { kind: 'heading', key: bKey, depth, level: 2, text: BUTTON_LABELS[id], actions: [remove] };
       const bChildren = [];
-      if (id === 'top_left') bChildren.push({ kind: 'note', key: `${bKey}.n`, depth, text: 'Si solo manda Salir se oculta (ya está abajo). Con Roku, su lugar lo ocupa el selector TV | Roku.' });
+      if (id === 'top_left') bChildren.push({ kind: 'note', key: `${bKey}.n`, depth, text: 'Si solo manda Salir se oculta (ya está abajo). Con Roku, su lugar lo ocupa el selector TV | Roku y los botones extra se ocultan. Con más de un botón arriba, cada uno toma un color.' });
+      const isHeader = id === 'top_left' || extra;
       bChildren.push({ kind: 'form', key: `${bKey}.i`, depth, path: [...base, 'buttons', id],
-        schema: [{ name: 'icon', label: 'Ícono', selector: { icon: {} } }], data: { icon: entry?.icon ?? '' } });
-      bChildren.push(...actionNodes(config, [...base, 'buttons', id, 'action'], `${bKey}.a`, depth,
-        { allowDefault: true, defaultLabel: `Predeterminada (${describeDefaultButton(id)})` }));
-      children.push(...fold(bHead, bChildren, { summary: describeAction(entry?.action, { allowDefault: true, defaultText: describeDefaultButton(id) }) }));
+        schema: [{ name: 'icon', label: 'Ícono', selector: { icon: {} } }, ...(isHeader ? headerFields : [])],
+        data: { icon: entry?.icon ?? '', ...(isHeader ? { label: entry?.label ?? '', color: entry?.color ?? '' } : {}) } });
+      bChildren.push(...actionNodes(config, [...base, 'buttons', id, 'action'], `${bKey}.a`, depth, extra
+        ? {}
+        : { allowDefault: true, defaultLabel: `Predeterminada (${describeDefaultButton(id)})` }));
+      children.push(...fold(bHead, bChildren, { summary: describeAction(entry?.action, { allowDefault: !extra, defaultText: describeDefaultButton(id) }) }));
     }
     nodes.push(...fold(head, children, { summary: changed.length ? `${plural(changed.length, 'personalizado', 'personalizados')}: ${changed.join(', ')}` : 'todos predeterminados' }));
+
+    function addHeaderNode() {
+      const free = HEADER_EXTRAS.find((x) => effective(x) == null);
+      if (!free) return [];
+      return [{ kind: 'buttons', key: `${kp}bt.addtop`, depth,
+        items: [{ label: '+ Botón del encabezado', op: { op: 'set', path: [...base, 'buttons', free], value: {}, open: `${kp}bt.${free}` } }] }];
+    }
   } else {
     nodes.push({ kind: 'buttons', key: `${kp}bt.add`, depth,
-      items: [{ label: '+ Botones propios', op: { op: 'set', path: [...base, 'buttons'], value: clone(config.buttons ?? {}), open: `${kp}bt` } }] });
+      items: [{ label: '+ Botones propios', op: { op: 'set', path: [...base, 'buttons'], value: {}, open: `${kp}bt` } }] });
   }
   return nodes;
 }
@@ -260,15 +296,22 @@ function buildEditorView(rawConfig, ctx = {}) {
 
   const generalHead = { kind: 'heading', key: 'general', depth: 0, level: 1, text: 'General' };
   const general = [];
-  general.push({ kind: 'form', key: 'general.f', depth: 0, path: [], defaults: { style: 'relieve', theme: 'dark' },
+  general.push({ kind: 'form', key: 'general.f', depth: 0, path: [], defaults: { style: 'relieve', theme: 'dark', media_thumbnail: true, media_backdrop: false },
     schema: [
       { name: 'card_id', label: 'ID de la tarjeta', helper: 'Para recordar la TV elegida por cada usuario. Único por tarjeta.', selector: { text: {} } },
       { name: '', type: 'grid', schema: [
         { name: 'style', label: 'Estilo', selector: { select: { mode: 'dropdown', options: STYLE_OPTIONS } } },
         { name: 'theme', label: 'Tema', selector: { select: { mode: 'dropdown', options: THEME_OPTIONS } } },
       ] },
+      { name: '', type: 'grid', schema: [
+        { name: 'media_thumbnail', label: 'Miniatura del video', selector: { boolean: {} } },
+        { name: 'media_backdrop', label: 'Fondo con sus colores', selector: { boolean: {} } },
+      ] },
     ],
-    data: { card_id: config.card_id ?? '', style: config.style ?? 'relieve', theme: config.theme ?? 'dark' } });
+    data: {
+      card_id: config.card_id ?? '', style: config.style ?? 'relieve', theme: config.theme ?? 'dark',
+      media_thumbnail: config.media_thumbnail ?? true, media_backdrop: config.media_backdrop ?? false,
+    } });
   general.push(...assignmentNodes(config, ['palette'], 'general.pal', 0, 'Paleta de la tarjeta'));
   if (config.control_mode_entity !== undefined || ctx.expanded?.has('cme')) {
     general.push({ kind: 'heading', key: 'cme', depth: 0, level: 3, text: 'Entidad de modo',
@@ -306,6 +349,7 @@ function buildEditorView(rawConfig, ctx = {}) {
 
     const adds = [];
     if (t.companion === undefined) adds.push({ label: '+ Roku conectado', op: { op: 'set', path: ['tvs', i, 'companion'], value: {} } });
+    if (t.youtube_entity === undefined) adds.push({ label: '+ Entidad de YouTube', op: { op: 'set', path: ['tvs', i, 'youtube_entity'], value: '' } });
     if (t.overrides === undefined) adds.push({ label: '+ Configuración propia de esta TV', op: { op: 'set', path: ['tvs', i, 'overrides'], value: {}, open: `${kp}ov` } });
     if (adds.length) children.push({ kind: 'buttons', key: `${kp}add`, depth: 1, items: adds });
     if (t.companion !== undefined) {
@@ -320,6 +364,14 @@ function buildEditorView(rawConfig, ctx = {}) {
         data: { media_entity: c.media_entity ?? c.entity ?? '', remote_entity: c.remote_entity ?? c.remote ?? '' } });
       children.push(...assignmentNodes(config, ['tvs', i, 'companion', 'palette'], `${kp}rk.pal`, 1, 'Paleta del modo Roku'));
     }
+    if (t.youtube_entity !== undefined) {
+      children.push({ kind: 'heading', key: `${kp}yt`, depth: 1, level: 3, text: 'YouTube',
+        actions: [{ label: '✕', title: 'Quitar: detectarla sola', op: { op: 'delete', path: ['tvs', i, 'youtube_entity'] } }] });
+      children.push({ kind: 'note', key: `${kp}yt.n`, depth: 1, text: 'Solo si no se detecta sola: la entidad que dice qué video suena en esta TV.' });
+      children.push({ kind: 'form', key: `${kp}yt.f`, depth: 1, path: ['tvs', i],
+        schema: [{ name: 'youtube_entity', label: 'Entidad de YouTube', selector: { entity: { filter: [{ domain: 'sensor' }, { domain: 'media_player' }] } } }],
+        data: { youtube_entity: t.youtube_entity ?? '' } });
+    }
     if (t.overrides !== undefined) {
       const ovHead = { kind: 'heading', key: `${kp}ov`, depth: 1, level: 2, text: 'Configuración propia de esta TV',
         actions: [{ label: '✕', title: 'Quitar: usar la configuración global', op: { op: 'delete', path: ['tvs', i, 'overrides'] } }] };
@@ -332,7 +384,7 @@ function buildEditorView(rawConfig, ctx = {}) {
     }
 
     const platform = t.platform ?? normalizePlatform(t.type);
-    const tvSummary = [shortLabel(TV_PLATFORM_OPTIONS, platform), t.entity || 'sin entidad', t.companion !== undefined && 'con Roku', t.overrides !== undefined && 'config. propia']
+    const tvSummary = [shortLabel(TV_PLATFORM_OPTIONS, platform), t.entity || 'sin entidad', t.companion !== undefined && 'con Roku', t.youtube_entity && 'con YouTube', t.overrides !== undefined && 'config. propia']
       .filter(Boolean).join(' · ');
     tvNodes.push(...fold(tvHead, children, { summary: tvSummary, open: i === 0 }));
   });

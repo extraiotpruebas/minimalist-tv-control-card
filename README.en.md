@@ -120,7 +120,7 @@ tvs:
     platform: samsung
     overrides:                              # this TV's own configuration (optional)
       modes: [audio, menu, busqueda]
-      buttons:                              # replaces the entire global `buttons`
+      buttons:                              # only the buttons that change; the rest is inherited
         menu: { icon: mdi:dialpad, action: numpad }
         top_left: { icon: mdi:palette, action: script.modo_arte }
 
@@ -159,6 +159,8 @@ buttons:
 | `card_id` | derived from the entities | Identifies the card so it can remember each user's selected TV. Use it if you have several cards with the same TVs. |
 | `style` | `relieve` | `relieve`, `halo` or `cristal`. |
 | `theme` | `dark` | `dark`, `light` or `auto`. |
+| `media_thumbnail` | `true` | With YouTube on the TV, shows the video thumbnail on the screen. |
+| `media_backdrop` | `false` | With YouTube on the TV, fills the screen with the thumbnail's colors, blurred. |
 | `control_mode_entity` | — | `input_select` that sets the active mode. Its options must be mode ids (`menu`, `audio`, `custom1`…); any other value leaves the touchpad with no mode. |
 | `modes` | `[menu, busqueda, audio]` | The 3 modes in the row. |
 | `custom_modes` | — | Definition of `custom1`, `custom2`, `custom3`. |
@@ -176,7 +178,8 @@ buttons:
 | `entity` | The TV's `media_player` (**required**). |
 | `platform` | `lg` or `samsung` (default `lg`). |
 | `companion` | Connected Roku: `media_entity` (`media_player`) and `remote_entity` (`remote`). |
-| `overrides` | This TV's own configuration. Accepts `modes`, `custom_modes`, `default_pad`, `streaming` and `buttons`. Each category you set **fully replaces** the global one (it is not merged field by field). |
+| `youtube_entity` | Entity that reports the YouTube video playing on this TV. Only needed when it isn't found automatically (e.g. the YouTube on TV `media_player`). With the `extraiot_youtube_tv` integration it is found through the TV's device. |
+| `overrides` | This TV's own configuration. Accepts `modes`, `custom_modes`, `default_pad`, `streaming` and `buttons`. Each category you set **fully replaces** the global one, except `buttons`, which is inherited button by button: only the ones you set change (`top_2: null` removes a header button on that TV; `{}` resets a button to its default). |
 
 With two or more TVs, tapping the TV name opens the selector.
 
@@ -280,7 +283,8 @@ for confirmation (HA reports the input's name, which doesn't say which port it i
 
 | Button | Default | Notes |
 |---|---|---|
-| `top_left` | hidden | Header button, on the left. Only appears if you assign it a custom action (e.g. a script). With a Roku, its place is taken by the TV \| Roku switch. |
+| `top_left` | hidden | Header button. Only appears if you assign it a custom action (e.g. a script). With a Roku, its place is taken by the TV \| Roku switch. |
+| `top_2`, `top_3` | not present | Extra header buttons, to the left of power. Only appear if you add them (in the editor: "+ Botón del encabezado"). Accept any action. Hidden with a Roku. |
 | `power` | turn on / off | With a custom action, that action replaces both turning on and turning off. |
 | `center` | `enter` (OK) | With the TV off, the center becomes the **Encender** (Power on) button (it only turns on, never off). |
 | `back` | `back` | Bottom row. |
@@ -291,8 +295,23 @@ for confirmation (HA reports the input's name, which doesn't say which port it i
 Each button accepts `icon` and `action`. Shorthand: `power: script.x` is equivalent to
 `power: { action: script.x }`.
 
+The three header buttons (`top_left`, `top_2`, `top_3`) also accept `label` (text for screen
+readers and the hover tooltip) and `color` (`#7c4dff` or `124, 77, 255`). The color is only used
+when **more than one** header button is visible; if you don't pick one, each position has its own
+(violet, amber and green). A single tap runs the action.
+
+```yaml
+buttons:
+  top_left: { icon: mdi:palette, action: script.modo_arte, label: Art mode }
+  top_2:
+    icon: mdi:numeric
+    label: PIN
+    action: { type: sequence, steps: [digit_0, digit_2, digit_4], delay: 400 }
+  top_3: { icon: mdi:lightbulb-group, action: script.luces_cine, color: "#ec4899" }
+```
+
 **With the TV off** the touchpad, the modes and the bottom row are locked.
-The center (Encender), power, the streaming buttons and `top_left` remain active.
+The center (Encender), power, the streaming buttons and the header buttons remain active.
 
 ### Palettes
 

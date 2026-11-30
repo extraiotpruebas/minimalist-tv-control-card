@@ -1365,13 +1365,25 @@ var BOTTOM_BUTTONS = [
 	"exit",
 	"menu"
 ];
+var HEADER_BUTTONS = [
+	"top_left",
+	"top_2",
+	"top_3"
+];
+var HEADER_COLORS = [
+	"#7c4dff",
+	"#f59e0b",
+	"#10b981"
+];
 [
 	KEYS,
 	INPUTS,
 	SOURCES,
 	FIXED_MODES,
 	DEFAULT_PAD,
-	DEFAULT_BUTTONS
+	DEFAULT_BUTTONS,
+	HEADER_BUTTONS,
+	HEADER_COLORS
 ].forEach(deepFreeze);
 // src/card/logic.js
 function tvStatus(stateObj) {
@@ -1482,11 +1494,57 @@ function resolveSourceName(stateObj, candidates) {
 	}
 	return candidates[0];
 }
-function describeNow({ status, busy, roku, hasCompanion, tvState, rokuState, streaming }) {
+var YT_ACTIVE = /* @__PURE__ */ new Set([
+	"playing",
+	"paused",
+	"buffering"
+]);
+var YT_ID = /^[\w-]{11}$/;
+function nowPlaying(stateObj) {
+	if (!stateObj || !YT_ACTIVE.has(stateObj.state)) return null;
+	const a = stateObj.attributes ?? {};
+	const title = a.title ?? a.media_title;
+	if (!title) return null;
+	const videoId = a.video_id ?? a.media_content_id ?? null;
+	const num = (v) => Number.isFinite(Number(v)) && v !== null && v !== "" ? Number(v) : null;
+	const at = Date.parse(a.position_updated_at ?? a.media_position_updated_at ?? "");
+	return {
+		state: stateObj.state,
+		title: String(title),
+		channel: a.channel ?? a.media_artist ?? "",
+		videoId,
+		picture: YT_ID.test(videoId ?? "") ? `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg` : a.thumbnail ?? a.entity_picture ?? null,
+		duration: num(a.duration ?? a.media_duration),
+		position: num(a.position ?? a.media_position),
+		positionAt: Number.isFinite(at) ? at : null,
+		ad: a.ad_playing === true
+	};
+}
+function playbackPosition(media, nowMs) {
+	if (!media || media.position === null) return null;
+	let pos = media.position;
+	if (media.state === "playing" && media.positionAt !== null) pos += Math.max(0, nowMs - media.positionAt) / 1e3;
+	return media.duration ? Math.min(pos, media.duration) : pos;
+}
+function formatTime(seconds) {
+	const s = Math.max(0, Math.floor(seconds));
+	const h = Math.floor(s / 3600);
+	const m = Math.floor(s % 3600 / 60);
+	const ss = String(s % 60).padStart(2, "0");
+	return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+}
+function findYoutubeEntity(entities, tvEntity) {
+	const deviceId = entities?.[tvEntity]?.device_id;
+	if (!deviceId) return null;
+	for (const e of Object.values(entities)) if (e.device_id === deviceId && e.platform === "extraiot_youtube_tv" && e.entity_id.startsWith("sensor.")) return e.entity_id;
+	return null;
+}
+function describeNow({ status, busy, roku, hasCompanion, tvState, rokuState, streaming, youtube = null }) {
 	const blank = {
 		sub: "",
 		accent: null,
-		sourceId: null
+		sourceId: null,
+		media: null
 	};
 	if (busy) return {
 		...blank,
@@ -1508,9 +1566,11 @@ function describeNow({ status, busy, roku, hasCompanion, tvState, rokuState, str
 	const source = roku ? SOURCES.find((s) => s.rokuSource && sourceMatches(rokuState, [s.rokuSource], true)) : SOURCES.find((s) => s.service && sourceMatches(tvState, s.alternates ?? [s.service]));
 	if (source) {
 		const slot = streaming.find((sl) => sl.source.id === source.id);
+		const media = !roku && source.id === "YouTube" ? youtube : null;
 		return {
-			title: source.name,
-			sub,
+			title: media ? media.title : source.name,
+			sub: media ? media.channel : sub,
+			media,
 			icon: slot?.icon ?? source.icon,
 			accent: slot?.accent ?? source.accent ?? (roku ? ROKU_ACCENT : null),
 			sourceId: source.id
@@ -1523,7 +1583,8 @@ function describeNow({ status, busy, roku, hasCompanion, tvState, rokuState, str
 		sub,
 		icon: roku ? "mdi:remote-tv" : /hdmi/i.test(raw ?? "") ? "mdi:hdmi-port" : "mdi:television-play",
 		accent: roku ? ROKU_ACCENT : null,
-		sourceId: null
+		sourceId: null,
+		media: null
 	};
 }
 function resolvePalette({ palettes, theme, roku, appRef, rokuRef, cardRef }) {
@@ -1564,6 +1625,22 @@ function paletteTokens(palette) {
 	if (on) t["--tv-on"] = on;
 	return t;
 }
+function headerButtons(header, { hidden = false } = {}) {
+	const plainExit = (b) => b.id === "top_left" && b.action?.type === "key" && b.action.key === "exit";
+	const visible = hidden ? [] : header.filter((b) => b.action && !plainExit(b));
+	const colored = visible.length > 1;
+	return header.map((b) => {
+		const shown = visible.includes(b);
+		return {
+			id: b.id,
+			hidden: !shown,
+			icon: b.icon,
+			label: b.label ?? (b.action?.type === "service" ? b.action.data?.entity_id : "Acción"),
+			color: shown && colored ? b.color ?? HEADER_COLORS[HEADER_BUTTONS.indexOf(b.id)] : null,
+			action: b.action
+		};
+	});
+}
 // src/card/styles.js
 var CARD_CSS = `
 :host { display: block; }
@@ -1593,7 +1670,7 @@ ha-card.card {
 }
 
 .head { grid-area: head; display: grid; grid-auto-flow: column; grid-template-columns: minmax(0, 1fr); grid-auto-columns: auto; align-items: center; gap: 10px; }
-.tv-name { display: flex; align-items: center; gap: 2px; min-width: 0; justify-self: start; font-size: 19px; font-weight: 600; letter-spacing: -0.015em; cursor: default; }
+.tv-name { display: flex; align-items: center; gap: 2px; min-width: 0; max-width: 100%; justify-self: start; font-size: 19px; font-weight: 600; letter-spacing: -0.015em; cursor: default; }
 .tv-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chevron { display: none; --mdc-icon-size: 18px; opacity: 0.5; }
 .card.multi .tv-name { cursor: pointer; }
@@ -1641,6 +1718,25 @@ ha-card.card {
 .now-title { max-width: 100%; font-size: 23px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .now-sub { font-size: 13px; color: rgb(243 245 248 / 0.55); margin-top: 3px; }
 .now-sub:empty { display: none; }
+.glass.media { isolation: isolate; column-gap: 14px; padding: 14px 16px 12px; }
+.glass.media .now-title { white-space: normal; font-size: 15.5px; line-height: 1.22; letter-spacing: -0.01em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.glass.media .now-sub { display: flex; align-items: center; gap: 5px; max-width: 100%; min-width: 0; font-size: 12.5px; color: rgb(243 245 248 / 0.6); }
+.sub-ico { --mdc-icon-size: 15px; color: var(--tv-glow); flex: none; }
+.sub-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thumb { position: relative; width: 124px; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.08), 0 8px 18px -8px rgb(0 0 0 / 0.8); }
+.glass.has-backdrop .thumb { width: 92px; }
+.thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.thumb-state { position: absolute; inset: 0; display: grid; place-items: center; background: rgb(0 0 0 / 0.45); color: #fff; --mdc-icon-size: 28px; }
+.badge { position: absolute; left: 6px; bottom: 5px; padding: 1px 5px; border-radius: 5px; font-size: 10px; font-weight: 700; letter-spacing: 0.02em; background: #f5c400; color: #111; }
+.backdrop { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+.backdrop i { position: absolute; inset: -20px; background-size: cover; background-position: center; filter: blur(22px) saturate(1.4); opacity: 0.55; transform: scale(1.1); }
+.backdrop::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgb(5 6 8 / 0.72), rgb(5 6 8 / 0.35) 70%, rgb(5 6 8 / 0.55)); }
+.progress { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; margin-top: 11px; }
+.bar { height: 3px; border-radius: 3px; background: rgb(255 255 255 / 0.14); overflow: hidden; }
+.bar i { display: block; width: var(--p, 0%); height: 100%; border-radius: inherit; background: var(--tv-glow); box-shadow: 0 0 8px var(--tv-glow); transition: width 1s linear; }
+.glass.has-backdrop .bar { background: rgb(255 255 255 / 0.22); }
+.glass.has-backdrop .bar i { background: #fff; box-shadow: 0 0 8px rgb(255 255 255 / 0.7); }
+.time { font-size: 11px; color: rgb(243 245 248 / 0.55); font-variant-numeric: tabular-nums; }
 .card[data-busy="true"] .now-title { animation: tv-pulse 1.4s ease-in-out infinite; }
 
 .apps { grid-area: apps; display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
@@ -1703,6 +1799,12 @@ ha-card.card {
   .mode span { display: none; }
   .round { width: 38px; height: 38px; }
   .picker { top: 60px; left: 10px; width: calc(100% - 20px); }
+  .thumb { width: 100px; }
+  .glass.has-backdrop .thumb { width: 80px; }
+}
+@container (max-width: 290px) {
+  .head { gap: 6px; }
+  .round { width: 34px; height: 34px; --mdc-icon-size: 18px; }
 }
 @container (min-width: 600px) {
   .body {
@@ -1904,6 +2006,18 @@ ha-card.card {
 @keyframes tv-pulse { 50% { opacity: 0.45; } }
 @keyframes tv-spin { to { transform: rotate(360deg); } }
 @keyframes tv-pop { from { opacity: 0; transform: translateY(-6px) scale(0.97); } }
+/* Botones del encabezado con color (solo cuando hay más de uno) */
+.card[data-style] .round.fx {
+  color: var(--fx);
+  background: color-mix(in srgb, var(--fx) 16%, var(--tv-raised, transparent));
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--fx) 45%, transparent), 0 6px 14px -8px var(--tv-shadow);
+}
+.card[data-style][data-theme="dark"] .round.fx {
+  background: color-mix(in srgb, var(--fx) 22%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--fx) 55%, transparent), 0 0 16px -5px var(--fx);
+}
+.card[data-style] .round.fx:is(.pressed, :active) { transform: scale(0.95); }
+
 @media (prefers-reduced-motion: reduce) {
   .card, .card * { transition: none !important; animation: none !important; }
 }
@@ -2101,6 +2215,22 @@ function padButton(v, dir) {
 	})} data-act="pad" data-dir=${dir}
     aria-label=${KEYS[dir].label} aria-expanded=${p.expanded ?? A} ?disabled=${v.locked}><ha-icon icon=${icon(p.icon)}></ha-icon></button>`;
 }
+function screenTemplate(v) {
+	const m = v.media;
+	const sub = m?.thumb && v.now.sub ? b`<ha-icon class="sub-ico" icon=${icon(v.now.icon)}></ha-icon><span class="sub-text">${v.now.sub}</span>` : v.now.sub || A;
+	return b`<div class="glass ${e$1({
+		media: !!m,
+		"has-backdrop": !!m?.backdrop
+	})}" data-ref="glass">
+    ${m?.backdrop ? b`<div class="backdrop" aria-hidden="true"><i style=${o({ backgroundImage: `url("${m.backdrop}")` })}></i></div>` : A}
+    ${m?.thumb ? b`<div class="thumb" data-ref="thumb"><img alt="" src=${m.thumb} data-pic=${m.key}>${m.paused ? b`<span class="thumb-state"><ha-icon icon="mdi:pause"></ha-icon></span>` : A}${m.ad ? b`<span class="badge">Anuncio</span>` : A}</div>` : b`<ha-icon class="now-icon" data-ref="nowIcon" icon=${icon(v.now.icon)}></ha-icon>`}
+    <div class="now-text">
+      <div class="now-title" data-ref="state">${v.now.title}</div>
+      <div class="now-sub" data-ref="nowSub">${sub}</div>
+    </div>
+    ${m?.time ? b`<div class="progress" data-ref="progress" aria-hidden="true">${m.progress !== null ? b`<div class="bar"><i style=${o({ "--p": `${m.progress}%` })}></i></div>` : b`<span></span>`}<span class="time">${m.time}</span></div>` : A}
+  </div>`;
+}
 function cardTemplate(v) {
 	return b`
 <ha-card class="card ${e$1({ multi: v.multi })}" data-ref="card"
@@ -2120,20 +2250,13 @@ function cardTemplate(v) {
         <button type="button" data-act="target" data-id="tv" aria-pressed=${String(!v.roku)}>TV</button>
         <button type="button" data-act="target" data-id="roku" aria-pressed=${String(v.roku)}>Roku</button>
       </div>
-      <button type="button" class="round" data-act="top_left" data-ref="topLeft" ?hidden=${v.topLeft.hidden}
-        aria-label=${v.topLeft.label} aria-expanded=${v.topLeft.expanded ?? A}><ha-icon icon=${icon(v.topLeft.icon)}></ha-icon></button>
+      ${c(v.header, (b) => b.id, (b$3) => b`<button type="button" class="round ${e$1({ fx: !!b$3.color })}" data-act="header" data-id=${b$3.id}
+        ?hidden=${b$3.hidden} aria-label=${b$3.label} title=${b$3.label} aria-expanded=${b$3.expanded ?? A}
+        style=${o({ "--fx": b$3.color ?? void 0 })}><ha-icon icon=${icon(b$3.icon)}></ha-icon></button>`)}
       <button type="button" class="round power" data-act="power" data-ref="power" aria-label="Encender o apagar"><ha-icon icon=${icon(v.powerIcon)}></ha-icon></button>
     </header>
     <div class="picker" data-ref="picker" role="listbox" ?hidden=${!v.pickerOpen}>${c(v.tvs, (tv) => tv.index, (tv) => b`<button type="button" class="picker-item ${e$1({ active: tv.active })}" data-act="tv" data-index=${tv.index} role="option" aria-selected=${String(tv.active)}><ha-icon class="tv-ico" icon=${tv.icon}></ha-icon><span>${tv.name}</span><ha-icon class="check" icon="mdi:check"></ha-icon></button>`)}</div>
-    <div class="screen" aria-live="polite">
-      <div class="glass">
-        <ha-icon class="now-icon" data-ref="nowIcon" icon=${icon(v.now.icon)}></ha-icon>
-        <div class="now-text">
-          <div class="now-title" data-ref="state">${v.now.title}</div>
-          <div class="now-sub" data-ref="nowSub">${v.now.sub || A}</div>
-        </div>
-      </div>
-    </div>
+    <div class="screen" aria-live="polite">${screenTemplate(v)}</div>
     <section class="apps">${v.streaming.map((s) => b`<button type="button" class="app ${e$1({
 		active: s.active,
 		loading: s.loading
@@ -2320,6 +2443,7 @@ function normalizePlatform(value, warnings) {
 	if (v && !v.includes("lg") && warnings) warnings.push(`Tipo de TV desconocido "${value}"; se usará LG.`);
 	return "lg";
 }
+var isObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 function normalizeColor(value) {
 	if (!value) return null;
 	const str = String(value).trim();
@@ -2492,6 +2616,31 @@ function resolveButtons(raw, warnings) {
 	}
 	return result;
 }
+function resolveHeader(raw, buttons) {
+	const fromNew = raw.buttons && typeof raw.buttons === "object" ? raw.buttons : {};
+	const slots = [];
+	for (const id of HEADER_BUTTONS) {
+		let n = fromNew[id];
+		if (id !== "top_left" && (n === void 0 || n === null)) continue;
+		if (n === void 0 || n === null) n = {};
+		if (typeof n !== "object") n = { action: n };
+		const label = typeof n.label === "string" && n.label.trim() ? n.label.trim() : null;
+		slots.push(id === "top_left" ? {
+			id,
+			icon: buttons.top_left.icon,
+			action: buttons.top_left.action,
+			color: normalizeColor(n.color),
+			label
+		} : {
+			id,
+			icon: firstDefined(n.icon) ?? "mdi:gesture-tap-button",
+			action: parseAction(n.action),
+			color: normalizeColor(n.color),
+			label
+		});
+	}
+	return slots;
+}
 function resolveSettings(raw, warnings) {
 	const modes = resolveModes(raw, warnings);
 	const modeDefs = {};
@@ -2502,12 +2651,14 @@ function resolveSettings(raw, warnings) {
 		id,
 		...resolveCustomMode(raw, id, warnings)
 	};
+	const buttons = resolveButtons(raw, warnings);
 	return {
 		modes,
 		modeDefs,
 		defaultPad: resolveDefaultPad(raw),
 		streaming: resolveStreaming(raw, warnings),
-		buttons: resolveButtons(raw, warnings),
+		buttons,
+		header: resolveHeader(raw, buttons),
 		palette: paletteRef(raw.palette)
 	};
 }
@@ -2534,6 +2685,7 @@ var TV_OWN_KEYS = /* @__PURE__ */ new Set([
 	"platform",
 	"roku",
 	"companion",
+	"youtube_entity",
 	"overrides"
 ]);
 function normalizeConfig(raw) {
@@ -2566,17 +2718,24 @@ function normalizeConfig(raw) {
 		const hasOverrides = Object.keys(overrides).length > 0;
 		const name = String(firstDefined(tv.name, tv.entity)).trim();
 		const companion = normalizeCompanion(tv.companion || tv.roku);
-		const settings = hasOverrides ? resolveSettings({
+		const merged = {
 			...raw,
 			...overrides
-		}, warnings) : globalSettings;
+		};
+		if (isObject(overrides.buttons) && isObject(raw.buttons)) merged.buttons = {
+			...raw.buttons,
+			...overrides.buttons
+		};
+		const settings = hasOverrides ? resolveSettings(merged, warnings) : globalSettings;
 		const topLeft = settings.buttons.top_left.action;
 		if (companion && topLeft && !(topLeft.type === "key" && topLeft.key === "exit")) warnings.push(`"${name}": con Roku, el botón propio del encabezado se reemplaza por el selector TV | Roku; su acción configurada se ignora.`);
+		if (companion && settings.header.some((b) => b.id !== "top_left" && b.action)) warnings.push(`"${name}": con Roku, los botones extra del encabezado se ocultan.`);
 		return {
 			name,
 			entity: tv.entity,
 			platform: normalizePlatform(firstDefined(tv.platform, tv.type), warnings),
 			companion,
+			youtube: typeof tv.youtube_entity === "string" && tv.youtube_entity.trim() ? tv.youtube_entity.trim() : null,
 			settings
 		};
 	});
@@ -2593,6 +2752,10 @@ function normalizeConfig(raw) {
 		cardId: String(cardId),
 		theme: resolveTheme(firstDefined(raw.theme, raw.colorMode)),
 		style: resolveStyle(raw.style, warnings),
+		media: {
+			thumbnail: typeof raw.media_thumbnail === "boolean" ? raw.media_thumbnail : true,
+			backdrop: typeof raw.media_backdrop === "boolean" ? raw.media_backdrop : false
+		},
 		palettes,
 		controlModeEntity: firstDefined(raw.control_mode_entity) ?? null,
 		tvs,
@@ -2796,6 +2959,9 @@ var TvControlCard = class extends i$3 {
 			applies: 0,
 			updates: 0
 		};
+		this._brokenPictures = /* @__PURE__ */ new Set();
+		this._ticker = 0;
+		this._tickWanted = false;
 	}
 	createRenderRoot() {
 		const root = super.createRenderRoot();
@@ -2816,6 +2982,12 @@ var TvControlCard = class extends i$3 {
 			if (this._ui.numpad) this._toggleNumpad(false);
 			this._togglePicker(false);
 		});
+		root.addEventListener("error", (e) => {
+			const key = e.target?.dataset?.pic;
+			if (!key) return;
+			this._brokenPictures.add(key);
+			this._schedule();
+		}, true);
 		root.addEventListener("contextmenu", (e) => {
 			if (e.target.closest?.("[data-act]")) e.preventDefault();
 		});
@@ -2862,6 +3034,7 @@ var TvControlCard = class extends i$3 {
 		document.removeEventListener("visibilitychange", this._onVisibility);
 		this._togglePicker(false);
 		clearTimeout(this._toastTimer);
+		this._syncTicker();
 	}
 	getCardSize() {
 		return 9;
@@ -2919,8 +3092,23 @@ var TvControlCard = class extends i$3 {
 		return [
 			tv.entity,
 			tv.companion?.entity,
+			this._youtubeEntity,
 			this._model.controlModeEntity
 		].filter(Boolean);
+	}
+	get _youtubeEntity() {
+		const tv = this._tv;
+		if (tv.youtube) return tv.youtube;
+		const entities = this._hass?.entities;
+		const memo = this._ytMemo;
+		if (memo && memo.tv === tv.entity && memo.entities === entities) return memo.id;
+		const id = findYoutubeEntity(entities, tv.entity);
+		this._ytMemo = {
+			tv: tv.entity,
+			entities,
+			id
+		};
+		return id;
 	}
 	_watchedChanged(hass) {
 		const next = this._watchedEntities().map((id) => hass.states[id]);
@@ -2949,6 +3137,41 @@ var TvControlCard = class extends i$3 {
 	}
 	firstUpdated() {
 		this._stats.builds++;
+	}
+	updated() {
+		this._syncTicker();
+	}
+	_syncTicker() {
+		const want = this.isConnected && this._tickWanted && !document.hidden;
+		if (want && !this._ticker) this._ticker = setInterval(() => this._schedule(), 1e3);
+		if (!want && this._ticker) {
+			clearInterval(this._ticker);
+			this._ticker = 0;
+		}
+	}
+	_mediaView(media) {
+		if (!media) {
+			this._tickWanted = false;
+			return null;
+		}
+		const { thumbnail, backdrop } = this._model.media;
+		const key = media.picture && !this._brokenPictures.has(media.picture) ? media.picture : null;
+		const url = key?.startsWith("/") ? this._hass?.hassUrl?.(key) ?? key : key;
+		const pos = playbackPosition(media, Date.now());
+		const timed = !!media.duration && pos !== null;
+		this._tickWanted = timed && media.state === "playing";
+		let time = null;
+		if (timed) time = media.ad ? `Anuncio · ${formatTime(media.duration - pos)}` : `${formatTime(pos)} / ${formatTime(media.duration)}`;
+		else if (media.ad) time = "Anuncio";
+		return {
+			key,
+			thumb: thumbnail ? url : null,
+			backdrop: backdrop ? url : null,
+			paused: media.state === "paused",
+			ad: media.ad,
+			progress: timed ? Math.min(100, pos / media.duration * 100) : null,
+			time
+		};
 	}
 	willUpdate() {
 		if (!this._model) return;
@@ -2991,7 +3214,8 @@ var TvControlCard = class extends i$3 {
 			hasCompanion: !!tv.companion,
 			tvState: st,
 			rokuState: roku ? this._hass?.states?.[tv.companion.entity] : null,
-			streaming: settings.streaming
+			streaming: settings.streaming,
+			youtube: roku ? null : nowPlaying(this._hass?.states?.[this._youtubeEntity])
 		});
 		const theme = this._theme;
 		const appSlot = now.sourceId ? settings.streaming.find((sl) => sl.source.id === now.sourceId) : null;
@@ -3006,8 +3230,6 @@ var TvControlCard = class extends i$3 {
 		const expanded = (action) => action?.type === "numpad" ? String(this._ui.numpad) : void 0;
 		const pad = this._pad;
 		const loadingIndex = this._loading.get(tv.entity);
-		const topLeft = buttons.top_left;
-		const isPlainExit = topLeft.action?.type === "key" && topLeft.action.key === "exit";
 		return {
 			style: this._model.style,
 			theme: palette?.base ?? theme,
@@ -3025,12 +3247,10 @@ var TvControlCard = class extends i$3 {
 			name: tv.name,
 			hasCompanion: !!tv.companion,
 			pickerOpen: this._pickerOpen,
-			topLeft: {
-				hidden: !topLeft.action || isPlainExit || !!tv.companion,
-				icon: topLeft.icon,
-				label: topLeft.action?.type === "service" ? topLeft.action.data?.entity_id : "Acción",
-				expanded: expanded(topLeft.action)
-			},
+			header: headerButtons(settings.header, { hidden: !!tv.companion }).map(({ action, ...b }) => ({
+				...b,
+				expanded: expanded(action)
+			})),
 			powerIcon: buttons.power.icon,
 			tvs: this._model.tvs.map((t, index) => ({
 				index,
@@ -3039,6 +3259,7 @@ var TvControlCard = class extends i$3 {
 				icon: t.platform === "samsung" ? "mdi:television" : "mdi:television-play"
 			})),
 			now,
+			media: this._mediaView(now.media),
 			streaming: settings.streaming.map((slot, index) => ({
 				index,
 				name: slot.source.name,
@@ -3073,7 +3294,7 @@ var TvControlCard = class extends i$3 {
 			case "pad": return this._pad[el.dataset.dir]?.action ?? null;
 			case "center": return buttons.center.action;
 			case "bottom": return buttons[el.dataset.id]?.action ?? null;
-			case "top_left": return this._tv.companion ? null : buttons.top_left.action;
+			case "header": return this._tv.companion ? null : this._tv.settings.header.find((b) => b.id === el.dataset.id)?.action ?? null;
 			default: return null;
 		}
 	}
@@ -3090,7 +3311,7 @@ var TvControlCard = class extends i$3 {
 			case "center": return this._onCenter();
 			case "pad":
 			case "bottom": return this._press(this._actionFor(el));
-			case "top_left": return this._press(this._actionFor(el));
+			case "header": return this._press(this._actionFor(el));
 			case "target": return this._setRoku(el.dataset.id === "roku");
 			case "power": return this._power();
 			case "stream": return this._stream(Number(el.dataset.index));
@@ -3139,6 +3360,7 @@ var TvControlCard = class extends i$3 {
 	}
 	_onVisibility = () => {
 		if (document.hidden) this._stopHold();
+		this._syncTicker();
 	};
 	async _startHold(el, action, pointerId) {
 		this._stopHold();
@@ -3624,7 +3846,9 @@ var DIRECTION_LABELS = {
 	down: "Abajo"
 };
 var BUTTON_LABELS = {
-	top_left: "Botón del encabezado (izquierda)",
+	top_left: "Botón del encabezado",
+	top_2: "Botón del encabezado 2",
+	top_3: "Botón del encabezado 3",
 	power: "Encender / apagar",
 	center: "Centro del touchpad (OK)",
 	back: "Atrás",
@@ -4483,6 +4707,16 @@ function serializeSettings(s) {
 		if (!sameJson(b.action, parseAction(def.action))) entry.action = serializeAction(b.action);
 		if (Object.keys(entry).length) buttons[id] = entry;
 	}
+	for (const slot of s.header) {
+		const entry = slot.id === "top_left" ? { ...buttons.top_left } : {};
+		if (slot.id !== "top_left") {
+			if (slot.icon !== "mdi:gesture-tap-button") entry.icon = slot.icon;
+			if (slot.action) entry.action = serializeAction(slot.action);
+		}
+		if (slot.label) entry.label = slot.label;
+		if (slot.color) entry.color = slot.color;
+		if (slot.id !== "top_left" || Object.keys(entry).length) buttons[slot.id] = entry;
+	}
 	return {
 		modes: [...s.modes],
 		custom_modes: customModes,
@@ -4505,6 +4739,8 @@ function serializeV4(raw) {
 	if (typeof raw.type === "string" && raw.type.startsWith("custom:")) out.type = raw.type;
 	if (!model.cardId.startsWith("auto:")) out.card_id = model.cardId;
 	if (model.style !== STYLES[0]) out.style = model.style;
+	if (!model.media.thumbnail) out.media_thumbnail = false;
+	if (model.media.backdrop) out.media_backdrop = true;
 	if (model.theme !== "dark") out.theme = model.theme;
 	if (model.controlModeEntity) out.control_mode_entity = model.controlModeEntity;
 	out.tvs = model.tvs.map((tv) => {
@@ -4519,9 +4755,13 @@ function serializeV4(raw) {
 			if (tv.companion.entity) entry.companion.media_entity = tv.companion.entity;
 			if (tv.companion.remote) entry.companion.remote_entity = tv.companion.remote;
 		}
+		if (tv.youtube) entry.youtube_entity = tv.youtube;
 		const own = serializeSettings(tv.settings);
 		const overrides = {};
-		for (const k of Object.keys(own)) if (!sameJson(own[k], global[k])) overrides[k] = own[k];
+		for (const k of Object.keys(own)) {
+			if (sameJson(own[k], global[k])) continue;
+			overrides[k] = k === "buttons" ? buttonsDiff(own.buttons, global.buttons) : own[k];
+		}
 		if (Object.keys(overrides).length) entry.overrides = overrides;
 		return entry;
 	});
@@ -4531,6 +4771,14 @@ function serializeV4(raw) {
 	if (!isDefaultStreaming) out.streaming = global.streaming;
 	if (Object.keys(global.buttons).length) out.buttons = global.buttons;
 	for (const k of HA_CARD_KEYS) if (raw[k] !== void 0) out[k] = clone(raw[k]);
+	return out;
+}
+function buttonsDiff(own, global) {
+	const out = {};
+	for (const id of /* @__PURE__ */ new Set([...Object.keys(own), ...Object.keys(global)])) {
+		if (sameJson(own[id], global[id])) continue;
+		out[id] = own[id] ?? (id in DEFAULT_BUTTONS ? {} : null);
+	}
 	return out;
 }
 var HA_CARD_KEYS = [
@@ -4857,7 +5105,9 @@ function padNodes(config, basePath, key, depth, { allowDefault }) {
 	}
 	return nodes;
 }
+var HEADER_EXTRAS = HEADER_BUTTONS.filter((id) => id !== "top_left");
 function describeDefaultButton(id) {
+	if (!DEFAULT_BUTTONS[id]) return "sin acción";
 	const action = parseAction(DEFAULT_BUTTONS[id].action);
 	if (id === "power") return "encender/apagar la TV";
 	return action?.type === "key" ? `tecla ${KEYS[action.key].label}` : "sin acción";
@@ -5222,61 +5472,140 @@ function settingsNodes(config, base, kp, depth, ctx, override) {
 			}] : void 0
 		};
 		const buttons = getPath(config, [...base, "buttons"]) ?? {};
+		const inherited = override && isPlainObject(config.buttons) ? config.buttons : {};
 		const children = [];
 		const changed = [];
-		for (const id of Object.keys(DEFAULT_BUTTONS)) {
+		const headerFields = [{
+			name: "label",
+			label: "Etiqueta",
+			helper: "Texto al dejar el dedo encima y para lectores de pantalla. Ej.: Modo arte.",
+			selector: { text: {} }
+		}, {
+			name: "color",
+			label: "Color",
+			helper: "#7c4dff o 124, 77, 255. Vacío = el color de su posición. Solo se pinta si hay más de un botón arriba.",
+			selector: { text: {} }
+		}];
+		const effective = (id) => id in buttons ? buttons[id] : inherited[id];
+		const ids = [
+			"top_left",
+			...HEADER_EXTRAS,
+			...Object.keys(DEFAULT_BUTTONS).filter((id) => id !== "top_left")
+		];
+		for (const id of ids) {
+			if (id === "power") children.push(...addHeaderNode());
 			const bKey = `${kp}bt.${id}`;
+			const extra = HEADER_EXTRAS.includes(id);
 			const entry = buttons[id];
-			if (entry === void 0) {
-				children.push({
+			const fromGlobal = override && !(id in buttons) && inherited[id] != null;
+			if (extra && effective(id) == null) {
+				if (override && entry === null && inherited[id] != null) children.push({
 					kind: "heading",
 					key: bKey,
 					depth,
 					level: "item",
-					text: `${BUTTON_LABELS[id]}: ${describeDefaultButton(id)}`,
+					text: `${BUTTON_LABELS[id]}: oculto en esta TV`,
 					actions: [{
-						label: "Personalizar",
+						label: "Restablecer",
+						title: "Usar el de la config global",
 						op: {
-							op: "set",
+							op: "delete",
 							path: [
 								...base,
 								"buttons",
 								id
-							],
-							value: {},
-							open: bKey
+							]
 						}
 					}]
 				});
 				continue;
 			}
-			changed.push(BUTTON_LABELS[id]);
+			if (entry === void 0) {
+				const text = fromGlobal ? "como en la config global" : describeDefaultButton(id);
+				const actions = [{
+					label: "Personalizar",
+					op: {
+						op: "set",
+						path: [
+							...base,
+							"buttons",
+							id
+						],
+						value: clone(fromGlobal ? inherited[id] : {}),
+						open: bKey
+					}
+				}];
+				if (extra) actions.push({
+					label: "✕",
+					title: "Quitar en esta TV",
+					op: {
+						op: "set",
+						path: [
+							...base,
+							"buttons",
+							id
+						],
+						value: null
+					}
+				});
+				children.push({
+					kind: "heading",
+					key: bKey,
+					depth,
+					level: "item",
+					text: `${BUTTON_LABELS[id]}: ${text}`,
+					actions
+				});
+				continue;
+			}
+			changed.push(entry?.label || BUTTON_LABELS[id]);
+			const remove = extra ? {
+				label: "✕",
+				title: "Quitar este botón",
+				op: override && inherited[id] != null ? {
+					op: "set",
+					path: [
+						...base,
+						"buttons",
+						id
+					],
+					value: null
+				} : {
+					op: "delete",
+					path: [
+						...base,
+						"buttons",
+						id
+					]
+				}
+			} : {
+				label: "Restablecer",
+				title: "Volver al predeterminado",
+				op: {
+					op: "delete",
+					path: [
+						...base,
+						"buttons",
+						id
+					]
+				}
+			};
 			const bHead = {
 				kind: "heading",
 				key: bKey,
 				depth,
 				level: 2,
 				text: BUTTON_LABELS[id],
-				actions: [{
-					label: "Restablecer",
-					title: "Volver al predeterminado",
-					op: {
-						op: "delete",
-						path: [
-							...base,
-							"buttons",
-							id
-						]
-					}
-				}]
+				actions: [remove]
 			};
 			const bChildren = [];
 			if (id === "top_left") bChildren.push({
 				kind: "note",
 				key: `${bKey}.n`,
 				depth,
-				text: "Si solo manda Salir se oculta (ya está abajo). Con Roku, su lugar lo ocupa el selector TV | Roku."
+				text: "Si solo manda Salir se oculta (ya está abajo). Con Roku, su lugar lo ocupa el selector TV | Roku y los botones extra se ocultan. Con más de un botón arriba, cada uno toma un color."
 			});
+			const isHeader = id === "top_left" || extra;
 			bChildren.push({
 				kind: "form",
 				key: `${bKey}.i`,
@@ -5290,24 +5619,52 @@ function settingsNodes(config, base, kp, depth, ctx, override) {
 					name: "icon",
 					label: "Ícono",
 					selector: { icon: {} }
-				}],
-				data: { icon: entry?.icon ?? "" }
+				}, ...isHeader ? headerFields : []],
+				data: {
+					icon: entry?.icon ?? "",
+					...isHeader ? {
+						label: entry?.label ?? "",
+						color: entry?.color ?? ""
+					} : {}
+				}
 			});
 			bChildren.push(...actionNodes(config, [
 				...base,
 				"buttons",
 				id,
 				"action"
-			], `${bKey}.a`, depth, {
+			], `${bKey}.a`, depth, extra ? {} : {
 				allowDefault: true,
 				defaultLabel: `Predeterminada (${describeDefaultButton(id)})`
 			}));
 			children.push(...fold(bHead, bChildren, { summary: describeAction(entry?.action, {
-				allowDefault: true,
+				allowDefault: !extra,
 				defaultText: describeDefaultButton(id)
 			}) }));
 		}
 		nodes.push(...fold(head, children, { summary: changed.length ? `${plural(changed.length, "personalizado", "personalizados")}: ${changed.join(", ")}` : "todos predeterminados" }));
+		function addHeaderNode() {
+			const free = HEADER_EXTRAS.find((x) => effective(x) == null);
+			if (!free) return [];
+			return [{
+				kind: "buttons",
+				key: `${kp}bt.addtop`,
+				depth,
+				items: [{
+					label: "+ Botón del encabezado",
+					op: {
+						op: "set",
+						path: [
+							...base,
+							"buttons",
+							free
+						],
+						value: {},
+						open: `${kp}bt.${free}`
+					}
+				}]
+			}];
+		}
 	} else nodes.push({
 		kind: "buttons",
 		key: `${kp}bt.add`,
@@ -5317,7 +5674,7 @@ function settingsNodes(config, base, kp, depth, ctx, override) {
 			op: {
 				op: "set",
 				path: [...base, "buttons"],
-				value: clone(config.buttons ?? {}),
+				value: {},
 				open: `${kp}bt`
 			}
 		}]
@@ -5367,36 +5724,56 @@ function buildEditorView(rawConfig, ctx = {}) {
 		path: [],
 		defaults: {
 			style: "relieve",
-			theme: "dark"
+			theme: "dark",
+			media_thumbnail: true,
+			media_backdrop: false
 		},
-		schema: [{
-			name: "card_id",
-			label: "ID de la tarjeta",
-			helper: "Para recordar la TV elegida por cada usuario. Único por tarjeta.",
-			selector: { text: {} }
-		}, {
-			name: "",
-			type: "grid",
-			schema: [{
-				name: "style",
-				label: "Estilo",
-				selector: { select: {
-					mode: "dropdown",
-					options: STYLE_OPTIONS
-				} }
-			}, {
-				name: "theme",
-				label: "Tema",
-				selector: { select: {
-					mode: "dropdown",
-					options: THEME_OPTIONS
-				} }
-			}]
-		}],
+		schema: [
+			{
+				name: "card_id",
+				label: "ID de la tarjeta",
+				helper: "Para recordar la TV elegida por cada usuario. Único por tarjeta.",
+				selector: { text: {} }
+			},
+			{
+				name: "",
+				type: "grid",
+				schema: [{
+					name: "style",
+					label: "Estilo",
+					selector: { select: {
+						mode: "dropdown",
+						options: STYLE_OPTIONS
+					} }
+				}, {
+					name: "theme",
+					label: "Tema",
+					selector: { select: {
+						mode: "dropdown",
+						options: THEME_OPTIONS
+					} }
+				}]
+			},
+			{
+				name: "",
+				type: "grid",
+				schema: [{
+					name: "media_thumbnail",
+					label: "Miniatura del video",
+					selector: { boolean: {} }
+				}, {
+					name: "media_backdrop",
+					label: "Fondo con sus colores",
+					selector: { boolean: {} }
+				}]
+			}
+		],
 		data: {
 			card_id: config.card_id ?? "",
 			style: config.style ?? "relieve",
-			theme: config.theme ?? "dark"
+			theme: config.theme ?? "dark",
+			media_thumbnail: config.media_thumbnail ?? true,
+			media_backdrop: config.media_backdrop ?? false
 		}
 	});
 	general.push(...assignmentNodes(config, ["palette"], "general.pal", 0, "Paleta de la tarjeta"));
@@ -5525,6 +5902,18 @@ function buildEditorView(rawConfig, ctx = {}) {
 				value: {}
 			}
 		});
+		if (t.youtube_entity === void 0) adds.push({
+			label: "+ Entidad de YouTube",
+			op: {
+				op: "set",
+				path: [
+					"tvs",
+					i,
+					"youtube_entity"
+				],
+				value: ""
+			}
+		});
 		if (t.overrides === void 0) adds.push({
 			label: "+ Configuración propia de esta TV",
 			op: {
@@ -5599,6 +5988,45 @@ function buildEditorView(rawConfig, ctx = {}) {
 				"palette"
 			], `${kp}rk.pal`, 1, "Paleta del modo Roku"));
 		}
+		if (t.youtube_entity !== void 0) {
+			children.push({
+				kind: "heading",
+				key: `${kp}yt`,
+				depth: 1,
+				level: 3,
+				text: "YouTube",
+				actions: [{
+					label: "✕",
+					title: "Quitar: detectarla sola",
+					op: {
+						op: "delete",
+						path: [
+							"tvs",
+							i,
+							"youtube_entity"
+						]
+					}
+				}]
+			});
+			children.push({
+				kind: "note",
+				key: `${kp}yt.n`,
+				depth: 1,
+				text: "Solo si no se detecta sola: la entidad que dice qué video suena en esta TV."
+			});
+			children.push({
+				kind: "form",
+				key: `${kp}yt.f`,
+				depth: 1,
+				path: ["tvs", i],
+				schema: [{
+					name: "youtube_entity",
+					label: "Entidad de YouTube",
+					selector: { entity: { filter: [{ domain: "sensor" }, { domain: "media_player" }] } }
+				}],
+				data: { youtube_entity: t.youtube_entity ?? "" }
+			});
+		}
 		if (t.overrides !== void 0) {
 			const ovHead = {
 				kind: "heading",
@@ -5636,6 +6064,7 @@ function buildEditorView(rawConfig, ctx = {}) {
 			shortLabel(TV_PLATFORM_OPTIONS, t.platform ?? normalizePlatform(t.type)),
 			t.entity || "sin entidad",
 			t.companion !== void 0 && "con Roku",
+			t.youtube_entity && "con YouTube",
 			t.overrides !== void 0 && "config. propia"
 		].filter(Boolean).join(" · ");
 		tvNodes.push(...fold(tvHead, children, {
@@ -5855,4 +6284,4 @@ if (inBrowser && !customElements.get(CARD_TAG)) {
 	});
 	console.info(`%c TV-CONTROL-CARD %c ${CARD_VERSION} `, "background:#0a84ff;color:#fff;border-radius:3px 0 0 3px", "background:#333;color:#fff;border-radius:0 3px 3px 0");
 }
-export { BUILTIN_PALETTES, CARD_VERSION, CODE_TO_KEY, DEFAULT_BUTTONS, FIXED_MODES, HOLDABLE_KEYS, KEYS, PALETTE_FIELDS, PLATFORMS, SOURCES, STYLES, StateWaiters, TV_ONLY_KEYS, TvControlCard, UnsupportedActionError, actionToForm, applyFormChange, applyOp, buildEditorView, childrenByParent, contrastRatio, deletePath, describeNow, executeAction, formToAction, getPath, getPlatform, isHoldable, mapPaletteRefs, normalizeConfig, normalizeHex, paletteRef, paletteTokens, parseAction, removePalette, renamePalette, renameRef, resolveForPlatform, resolvePalette, resolveSourceName, routeAction, serializeV4, setPath, sourceMatches, stripSsap, tvStatus };
+export { BUILTIN_PALETTES, CARD_VERSION, CODE_TO_KEY, DEFAULT_BUTTONS, FIXED_MODES, HOLDABLE_KEYS, KEYS, PALETTE_FIELDS, PLATFORMS, SOURCES, STYLES, StateWaiters, TV_ONLY_KEYS, TvControlCard, UnsupportedActionError, actionToForm, applyFormChange, applyOp, buildEditorView, childrenByParent, contrastRatio, deletePath, describeNow, executeAction, findYoutubeEntity, formToAction, formatTime, getPath, getPlatform, headerButtons, isHoldable, mapPaletteRefs, normalizeConfig, normalizeHex, nowPlaying, paletteRef, paletteTokens, parseAction, playbackPosition, removePalette, renamePalette, renameRef, resolveForPlatform, resolvePalette, resolveSourceName, routeAction, serializeV4, setPath, sourceMatches, stripSsap, tvStatus };

@@ -1,5 +1,5 @@
 import { parseAction } from '../actions/parse.js';
-import { CUSTOM_MODE_IDS, DEFAULT_BUTTONS, DEFAULT_PAD, DEFAULT_STREAMING, DIRECTIONS, FIXED_MODES, MODE_ALIASES, RESERVED_MODES, SOURCES_BY_ID, pad } from './catalogs.js';
+import { CUSTOM_MODE_IDS, DEFAULT_BUTTONS, DEFAULT_PAD, HEADER_BUTTONS, HEADER_EXTRA_ICON, DEFAULT_STREAMING, DIRECTIONS, FIXED_MODES, MODE_ALIASES, RESERVED_MODES, SOURCES_BY_ID, pad } from './catalogs.js';
 import { checkPaletteRef, normalizePalettes, paletteRef } from './palettes.js';
 import { deepFreeze, firstDefined, has } from '../util.js';
 
@@ -10,6 +10,8 @@ function normalizePlatform(value, warnings) {
   if (v && !v.includes('lg') && warnings) warnings.push(`Tipo de TV desconocido "${value}"; se usará LG.`);
   return 'lg';
 }
+
+const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
 function normalizeColor(value) {
   if (!value) return null;
@@ -184,6 +186,22 @@ function resolveButtons(raw, warnings) {
   return result;
 }
 
+function resolveHeader(raw, buttons) {
+  const fromNew = raw.buttons && typeof raw.buttons === 'object' ? raw.buttons : {};
+  const slots = [];
+  for (const id of HEADER_BUTTONS) {
+    let n = fromNew[id];
+    if (id !== 'top_left' && (n === undefined || n === null)) continue;
+    if (n === undefined || n === null) n = {};
+    if (typeof n !== 'object') n = { action: n };
+    const label = typeof n.label === 'string' && n.label.trim() ? n.label.trim() : null;
+    slots.push(id === 'top_left'
+      ? { id, icon: buttons.top_left.icon, action: buttons.top_left.action, color: normalizeColor(n.color), label }
+      : { id, icon: firstDefined(n.icon) ?? HEADER_EXTRA_ICON, action: parseAction(n.action), color: normalizeColor(n.color), label });
+  }
+  return slots;
+}
+
 function resolveSettings(raw, warnings) {
   const modes = resolveModes(raw, warnings);
   const modeDefs = {};
@@ -192,12 +210,14 @@ function resolveSettings(raw, warnings) {
       ? { id, ...FIXED_MODES[id] }
       : { id, ...resolveCustomMode(raw, id, warnings) };
   }
+  const buttons = resolveButtons(raw, warnings);
   return {
     modes,
     modeDefs,
     defaultPad: resolveDefaultPad(raw),
     streaming: resolveStreaming(raw, warnings),
-    buttons: resolveButtons(raw, warnings),
+    buttons,
+    header: resolveHeader(raw, buttons),
     palette: paletteRef(raw.palette),
   };
 }
@@ -217,7 +237,7 @@ function resolveTheme(value) {
   return v === 'light' || v === 'auto' ? v : 'dark';
 }
 
-const TV_OWN_KEYS = new Set(['name', 'entity', 'type', 'platform', 'roku', 'companion', 'overrides']);
+const TV_OWN_KEYS = new Set(['name', 'entity', 'type', 'platform', 'roku', 'companion', 'youtube_entity', 'overrides']);
 
 function normalizeConfig(raw) {
   if (!raw || typeof raw !== 'object') throw new Error('Configuración inválida.');
@@ -247,11 +267,16 @@ function normalizeConfig(raw) {
     const hasOverrides = Object.keys(overrides).length > 0;
     const name = String(firstDefined(tv.name, tv.entity)).trim();
     const companion = normalizeCompanion(tv.companion || tv.roku);
-    const settings = hasOverrides ? resolveSettings({ ...raw, ...overrides }, warnings) : globalSettings;
+    const merged = { ...raw, ...overrides };
+    if (isObject(overrides.buttons) && isObject(raw.buttons)) merged.buttons = { ...raw.buttons, ...overrides.buttons };
+    const settings = hasOverrides ? resolveSettings(merged, warnings) : globalSettings;
 
     const topLeft = settings.buttons.top_left.action;
     if (companion && topLeft && !(topLeft.type === 'key' && topLeft.key === 'exit')) {
       warnings.push(`"${name}": con Roku, el botón propio del encabezado se reemplaza por el selector TV | Roku; su acción configurada se ignora.`);
+    }
+    if (companion && settings.header.some((b) => b.id !== 'top_left' && b.action)) {
+      warnings.push(`"${name}": con Roku, los botones extra del encabezado se ocultan.`);
     }
 
     return {
@@ -259,6 +284,7 @@ function normalizeConfig(raw) {
       entity: tv.entity,
       platform: normalizePlatform(firstDefined(tv.platform, tv.type), warnings),
       companion,
+      youtube: typeof tv.youtube_entity === 'string' && tv.youtube_entity.trim() ? tv.youtube_entity.trim() : null,
       settings,
     };
   });
@@ -280,6 +306,10 @@ function normalizeConfig(raw) {
     cardId: String(cardId),
     theme: resolveTheme(firstDefined(raw.theme, raw.colorMode)),
     style: resolveStyle(raw.style, warnings),
+    media: {
+      thumbnail: typeof raw.media_thumbnail === 'boolean' ? raw.media_thumbnail : true,
+      backdrop: typeof raw.media_backdrop === 'boolean' ? raw.media_backdrop : false,
+    },
     palettes,
     controlModeEntity: firstDefined(raw.control_mode_entity) ?? null,
     tvs,

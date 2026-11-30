@@ -121,7 +121,7 @@ tvs:
     platform: samsung
     overrides:                              # configuración propia de esta TV (opcional)
       modes: [audio, menu, busqueda]
-      buttons:                              # reemplaza a `buttons` global completo
+      buttons:                              # solo los botones que cambian; el resto se hereda
         menu: { icon: mdi:dialpad, action: numpad }
         top_left: { icon: mdi:palette, action: script.modo_arte }
 
@@ -160,6 +160,8 @@ buttons:
 | `card_id` | derivado de las entidades | Identifica la tarjeta para recordar la TV elegida por cada usuario. Úsalo si tienes varias tarjetas con las mismas TVs. |
 | `style` | `relieve` | `relieve`, `halo` o `cristal`. |
 | `theme` | `dark` | `dark`, `light` o `auto`. |
+| `media_thumbnail` | `true` | Con YouTube en la TV, muestra la miniatura del video en la pantalla. |
+| `media_backdrop` | `false` | Con YouTube en la TV, llena la pantalla con los colores de la miniatura, difuminados. |
 | `control_mode_entity` | — | `input_select` que fija el modo activo. Sus opciones deben ser ids de modo (`menu`, `audio`, `custom1`…); cualquier otro valor deja el touchpad sin modo. |
 | `modes` | `[menu, busqueda, audio]` | Los 3 modos de la fila. |
 | `custom_modes` | — | Definición de `custom1`, `custom2`, `custom3`. |
@@ -177,7 +179,8 @@ buttons:
 | `entity` | `media_player` de la TV (**requerida**). |
 | `platform` | `lg` o `samsung` (default `lg`). |
 | `companion` | Roku conectado: `media_entity` (`media_player`) y `remote_entity` (`remote`). |
-| `overrides` | Configuración propia de esta TV. Acepta `modes`, `custom_modes`, `default_pad`, `streaming` y `buttons`. Cada categoría que pongas **reemplaza completa** a la global (no se mezcla campo por campo). |
+| `youtube_entity` | Entidad que dice qué video de YouTube suena en esta TV. Solo hace falta si no se detecta sola (p. ej. el `media_player` de YouTube on TV). Con la integración `extraiot_youtube_tv` se detecta por el dispositivo de la TV. |
+| `overrides` | Configuración propia de esta TV. Acepta `modes`, `custom_modes`, `default_pad`, `streaming` y `buttons`. Cada categoría que pongas **reemplaza completa** a la global, salvo `buttons`, que se hereda botón por botón: solo cambian los que pongas (`top_2: null` quita un botón del encabezado en esa TV; `{}` vuelve un botón al predeterminado). |
 
 Con dos o más TVs, tocar el nombre de la TV abre el selector.
 
@@ -282,7 +285,8 @@ confirmación (HA reporta el nombre de la entrada, que no dice qué puerto es).
 
 | Botón | Default | Notas |
 |---|---|---|
-| `top_left` | oculto | Botón del encabezado, a la izquierda. Solo aparece si le asignas una acción propia (p. ej. un script). Con Roku, su lugar lo ocupa el selector TV \| Roku. |
+| `top_left` | oculto | Botón del encabezado. Solo aparece si le asignas una acción propia (p. ej. un script). Con Roku, su lugar lo ocupa el selector TV \| Roku. |
+| `top_2`, `top_3` | no existen | Botones extra del encabezado, a la izquierda de encender. Solo aparecen si los agregas (en el editor: "+ Botón del encabezado"). Aceptan cualquier acción. Con Roku se ocultan. |
 | `power` | encender / apagar | Con una acción propia, esa acción reemplaza al encendido y al apagado. |
 | `center` | `enter` (OK) | Con la TV apagada, el centro es el botón **Encender** (solo enciende, nunca apaga). |
 | `back` | `back` | Fila de abajo. |
@@ -293,8 +297,23 @@ confirmación (HA reporta el nombre de la entrada, que no dice qué puerto es).
 Cada botón acepta `icon` y `action`. Atajo: `power: script.x` equivale a
 `power: { action: script.x }`.
 
+Los tres del encabezado (`top_left`, `top_2`, `top_3`) aceptan además `label` (texto para el
+lector de pantalla y al dejar el dedo encima) y `color` (`#7c4dff` o `124, 77, 255`). El color solo se
+usa cuando se ve **más de un** botón arriba; si no eliges uno, cada posición tiene el suyo
+(violeta, ámbar y verde). Un solo toque ejecuta la acción.
+
+```yaml
+buttons:
+  top_left: { icon: mdi:palette, action: script.modo_arte, label: Modo arte }
+  top_2:
+    icon: mdi:numeric
+    label: PIN
+    action: { type: sequence, steps: [digit_0, digit_2, digit_4], delay: 400 }
+  top_3: { icon: mdi:lightbulb-group, action: script.luces_cine, color: "#ec4899" }
+```
+
 **Con la TV apagada** el touchpad, los modos y la fila de abajo quedan bloqueados.
-Siguen activos el centro (Encender), el power, los botones de streaming y `top_left`.
+Siguen activos el centro (Encender), el power, los botones de streaming y los del encabezado.
 
 ### Paletas
 

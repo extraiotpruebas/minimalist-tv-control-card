@@ -26,7 +26,7 @@ ha-card.card {
 }
 
 .head { grid-area: head; display: grid; grid-auto-flow: column; grid-template-columns: minmax(0, 1fr); grid-auto-columns: auto; align-items: center; gap: 10px; }
-.tv-name { display: flex; align-items: center; gap: 2px; min-width: 0; justify-self: start; font-size: 19px; font-weight: 600; letter-spacing: -0.015em; cursor: default; }
+.tv-name { display: flex; align-items: center; gap: 2px; min-width: 0; max-width: 100%; justify-self: start; font-size: 19px; font-weight: 600; letter-spacing: -0.015em; cursor: default; }
 .tv-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chevron { display: none; --mdc-icon-size: 18px; opacity: 0.5; }
 .card.multi .tv-name { cursor: pointer; }
@@ -74,6 +74,25 @@ ha-card.card {
 .now-title { max-width: 100%; font-size: 23px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .now-sub { font-size: 13px; color: rgb(243 245 248 / 0.55); margin-top: 3px; }
 .now-sub:empty { display: none; }
+.glass.media { isolation: isolate; column-gap: 14px; padding: 14px 16px 12px; }
+.glass.media .now-title { white-space: normal; font-size: 15.5px; line-height: 1.22; letter-spacing: -0.01em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.glass.media .now-sub { display: flex; align-items: center; gap: 5px; max-width: 100%; min-width: 0; font-size: 12.5px; color: rgb(243 245 248 / 0.6); }
+.sub-ico { --mdc-icon-size: 15px; color: var(--tv-glow); flex: none; }
+.sub-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thumb { position: relative; width: 124px; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.08), 0 8px 18px -8px rgb(0 0 0 / 0.8); }
+.glass.has-backdrop .thumb { width: 92px; }
+.thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.thumb-state { position: absolute; inset: 0; display: grid; place-items: center; background: rgb(0 0 0 / 0.45); color: #fff; --mdc-icon-size: 28px; }
+.badge { position: absolute; left: 6px; bottom: 5px; padding: 1px 5px; border-radius: 5px; font-size: 10px; font-weight: 700; letter-spacing: 0.02em; background: #f5c400; color: #111; }
+.backdrop { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+.backdrop i { position: absolute; inset: -20px; background-size: cover; background-position: center; filter: blur(22px) saturate(1.4); opacity: 0.55; transform: scale(1.1); }
+.backdrop::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgb(5 6 8 / 0.72), rgb(5 6 8 / 0.35) 70%, rgb(5 6 8 / 0.55)); }
+.progress { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; margin-top: 11px; }
+.bar { height: 3px; border-radius: 3px; background: rgb(255 255 255 / 0.14); overflow: hidden; }
+.bar i { display: block; width: var(--p, 0%); height: 100%; border-radius: inherit; background: var(--tv-glow); box-shadow: 0 0 8px var(--tv-glow); transition: width 1s linear; }
+.glass.has-backdrop .bar { background: rgb(255 255 255 / 0.22); }
+.glass.has-backdrop .bar i { background: #fff; box-shadow: 0 0 8px rgb(255 255 255 / 0.7); }
+.time { font-size: 11px; color: rgb(243 245 248 / 0.55); font-variant-numeric: tabular-nums; }
 .card[data-busy="true"] .now-title { animation: tv-pulse 1.4s ease-in-out infinite; }
 
 .apps { grid-area: apps; display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
@@ -136,6 +155,12 @@ ha-card.card {
   .mode span { display: none; }
   .round { width: 38px; height: 38px; }
   .picker { top: 60px; left: 10px; width: calc(100% - 20px); }
+  .thumb { width: 100px; }
+  .glass.has-backdrop .thumb { width: 80px; }
+}
+@container (max-width: 290px) {
+  .head { gap: 6px; }
+  .round { width: 34px; height: 34px; --mdc-icon-size: 18px; }
 }
 @container (min-width: 600px) {
   .body {
@@ -337,6 +362,18 @@ ha-card.card {
 @keyframes tv-pulse { 50% { opacity: 0.45; } }
 @keyframes tv-spin { to { transform: rotate(360deg); } }
 @keyframes tv-pop { from { opacity: 0; transform: translateY(-6px) scale(0.97); } }
+/* Botones del encabezado con color (solo cuando hay más de uno) */
+.card[data-style] .round.fx {
+  color: var(--fx);
+  background: color-mix(in srgb, var(--fx) 16%, var(--tv-raised, transparent));
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--fx) 45%, transparent), 0 6px 14px -8px var(--tv-shadow);
+}
+.card[data-style][data-theme="dark"] .round.fx {
+  background: color-mix(in srgb, var(--fx) 22%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--fx) 55%, transparent), 0 0 16px -5px var(--fx);
+}
+.card[data-style] .round.fx:is(.pressed, :active) { transform: scale(0.95); }
+
 @media (prefers-reduced-motion: reduce) {
   .card, .card * { transition: none !important; animation: none !important; }
 }

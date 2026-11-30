@@ -151,11 +151,15 @@ test('atajos de YAML: cambiar el ícono no pierde la acción', () => {
   assert.deepEqual(out.buttons.power, { action: 'script.tv_power', icon: 'mdi:power-plug' });
 });
 
-test('overrides: al activar una categoría se copia la global como punto de partida', () => {
+test('overrides: "+ Botones propios" arranca vacío porque los botones se heredan uno por uno', () => {
   const cfg = { ...V4, buttons: { back: { icon: 'mdi:arrow-left' } }, tvs: [{ ...V4.tvs[0], overrides: {} }] };
   const nodes = view(cfg);
   const add = nodes.flatMap((n) => n.items ?? []).find((i) => i.label === '+ Botones propios').op;
-  assert.deepEqual(applyOp(cfg, add).tvs[0].overrides.buttons, { back: { icon: 'mdi:arrow-left' } });
+  const out = applyOp(cfg, add);
+  assert.deepEqual(out.tvs[0].overrides.buttons, {});
+  const back = node(view(out), 'tv0.ov.bt.back');
+  assert.match(back.text, /como en la config global/);
+  assert.deepEqual(applyOp(out, back.actions[0].op).tvs[0].overrides.buttons.back, { icon: 'mdi:arrow-left' }, 'Personalizar parte del global');
 });
 
 test('quitar la única TV no está permitido; agregar sugiere una entidad libre', () => {

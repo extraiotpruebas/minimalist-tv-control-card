@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup YouTube en pantalla</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@mdi/font@7.4.47/css/materialdesignicons.min.css">
+<style>
+  body { margin: 0; font: 14px/1.4 system-ui, sans-serif; color: #222; background: #fff; }
+  h1 { font-size: 20px; margin: 24px 28px 4px; }
+  h2 { font-size: 15px; margin: 0; padding: 18px 28px 0; }
+  .row.dark h2 { color: #e8ebf0; }
+  p.note { margin: 0 28px 12px; color: #667; max-width: 900px; }
+  .row { display: flex; flex-wrap: wrap; gap: 28px; padding: 16px 28px 28px; justify-content: center; align-items: flex-start; }
+  .row.dark { background: #111418; }
+  .row.light { background: #eef1f5; }
+  .block { margin-bottom: 4px; }
+  .slot { width: var(--w, 360px); }
+  .label { font-size: 12px; color: #667; margin-bottom: 6px; text-align: center; }
+  .dark .label { color: #9aa3ae; }
+</style>
+<script>
+  const MDI_CSS = 'https://cdn.jsdelivr.net/npm/@mdi/font@7.4.47/css/materialdesignicons.min.css';
+  customElements.define('ha-icon', class extends HTMLElement {
+    static observedAttributes = ['icon'];
+    constructor() {
+      super();
+      this.attachShadow({ mode: 'open' }).innerHTML = `
+        <link rel="stylesheet" href="${MDI_CSS}">
+        <style>
+          :host { display: inline-flex; align-items: center; justify-content: center;
+                  width: var(--mdc-icon-size, 24px); height: var(--mdc-icon-size, 24px); }
+          i { font-size: var(--mdc-icon-size, 24px); line-height: 1; font-style: normal; }
+        </style><i></i>`;
+    }
+    attributeChangedCallback() {
+      const [set, name = ''] = (this.getAttribute('icon') || '').split(':');
+      this.shadowRoot.querySelector('i').className = set === 'mdi' ? `mdi mdi-${name}` : '';
+    }
+  });
+  customElements.define('ha-card', class extends HTMLElement {});
+</script>
+</head>
+<body>
+<h1>YouTube en la pantalla de la tarjeta — elige A o B</h1>
+<p class="note">Tarjeta real (de <code>dist/</code>) con la TV en YouTube; solo la pantalla de vidrio es maqueta. La barra avanza sola en los que están "reproduciendo". La miniatura viene de internet (<code>i.ytimg.com</code>); si no carga, se ve el ícono de YouTube.</p>
+<main id="stage"></main>
+
+<template id="yt-style">
+<style>
+  .glass.yt-on > :not(.yt, .yt-progress, .yt-bg) { display: none; }
+  .glass.yt-on { display: block; padding: 14px 16px 12px; }
+  .yt { position: relative; z-index: 1; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; align-items: center; }
+  .yt-thumb { position: relative; width: var(--yt-thumb, 124px); aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden;
+    background: linear-gradient(135deg, #2a0a10, #0b0c10); box-shadow: 0 0 0 1px rgb(255 255 255 / 0.08), 0 8px 18px -8px rgb(0 0 0 / 0.8); }
+  .yt-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .yt-thumb .fallback { position: absolute; inset: 0; display: grid; place-items: center; color: #ff0033; --mdc-icon-size: 30px; }
+  .yt-thumb img + .fallback { display: none; }
+  .yt-thumb.broken img { display: none; }
+  .yt-thumb.broken .fallback { display: grid; }
+  .yt-thumb .state { position: absolute; inset: 0; display: grid; place-items: center; background: rgb(0 0 0 / 0.45); --mdc-icon-size: 28px; color: #fff; }
+  .yt-thumb .badge { position: absolute; left: 6px; bottom: 5px; padding: 1px 5px; border-radius: 5px; font-size: 10px; font-weight: 700; letter-spacing: 0.02em; background: #f5c400; color: #111; }
+  .yt-text { min-width: 0; }
+  .yt-title { font-size: 15.5px; font-weight: 600; line-height: 1.22; letter-spacing: -0.01em;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .yt-channel { margin-top: 3px; font-size: 12.5px; color: rgb(243 245 248 / 0.6); display: flex; align-items: center; gap: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .yt-channel ha-icon { --mdc-icon-size: 15px; color: #ff0033; flex: none; }
+  .yt-progress { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; margin-top: 11px; }
+  .yt-bar { height: 3px; border-radius: 3px; background: rgb(255 255 255 / 0.14); overflow: hidden; }
+  .yt-bar i { display: block; height: 100%; width: var(--p, 0%); background: #ff0033; border-radius: inherit; box-shadow: 0 0 8px #ff0033; transition: width 1s linear; }
+  .yt-time { font-size: 11px; color: rgb(243 245 248 / 0.55); font-variant-numeric: tabular-nums; }
+
+  /* Variante B: la miniatura difuminada llena el vidrio */
+  .glass.yt-b .yt-bg { position: absolute; inset: -20px; z-index: 0; background-size: cover; background-position: center;
+    filter: blur(22px) saturate(1.4); opacity: 0.55; transform: scale(1.1); }
+  .glass.yt-b::before { content: ""; position: absolute; inset: 0; z-index: 0; pointer-events: none;
+    background: linear-gradient(90deg, rgb(5 6 8 / 0.72), rgb(5 6 8 / 0.35) 70%, rgb(5 6 8 / 0.55)); }
+  .glass.yt-b .yt { --yt-thumb: 92px; }
+  .glass.yt-b .yt-bar { background: rgb(255 255 255 / 0.22); }
+  .glass.yt-b .yt-bar i { background: #fff; box-shadow: 0 0 8px rgb(255 255 255 / 0.7); }
+</style>
+</template>
+
+<script type="module">
+  await import('../../dist/minimalist-tv-control-card.js');
+
+  const VIDEO = { id: 'dQw4w9WgXcQ', title: 'Rick Astley - Never Gonna Give You Up (Official Video) (4K Remaster)', channel: 'Rick Astley', duration: 213 };
+  const thumb = (id) => `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
+  const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+  const SOURCES = ['HDMI 1', 'HDMI 2', 'Netflix', 'YouTube', 'Spotify'];
+  const STATES = { 'media_player.sala': { entity_id: 'media_player.sala', state: 'on', attributes: { source: 'YouTube', source_list: SOURCES } } };
+  const BASE = {
+    card_id: 'demo',
+    tvs: [{ name: 'Sala', entity: 'media_player.sala', platform: 'lg' }],
+    modes: ['menu', 'busqueda', 'audio'],
+    streaming: [{ source: 'netflix' }, { source: 'YouTube' }, { source: 'spotify' }],
+  };
+
+  const BLOCKS = [
+    { title: 'Tablet horizontal, tema claro', cls: 'light', cards: [
+      { label: 'A · miniatura en lugar del ícono', variant: 'a', theme: 'light', style: 'relieve', width: 700, state: 'playing', pos: 84 },
+      { label: 'B · miniatura de fondo difuminada', variant: 'b', theme: 'light', style: 'relieve', width: 700, state: 'playing', pos: 84 },
+    ] },
+    { title: 'Teléfono, tema oscuro', cls: 'dark', cards: [
+      { label: 'A · reproduciendo', variant: 'a', theme: 'dark', style: 'cristal', state: 'playing', pos: 84 },
+      { label: 'B · reproduciendo', variant: 'b', theme: 'dark', style: 'cristal', state: 'playing', pos: 84 },
+    ] },
+    { title: 'Otros estados (mismo diseño para A y B)', cls: 'dark', cards: [
+      { label: 'A · en pausa', variant: 'a', theme: 'dark', style: 'halo', state: 'paused', pos: 150 },
+      { label: 'B · anuncio', variant: 'b', theme: 'dark', style: 'halo', state: 'ad', pos: 4, duration: 15 },
+      { label: 'A · sin miniatura (sin internet)', variant: 'a', theme: 'dark', style: 'relieve', state: 'playing', pos: 20, broken: true },
+    ] },
+  ];
+
+  const styleTpl = document.getElementById('yt-style');
+  const pending = [];
+  for (const block of BLOCKS) {
+    const wrap = document.createElement('section');
+    wrap.className = `row-wrap ${block.cls}`;
+    wrap.innerHTML = `<div class="row ${block.cls} block" style="padding-bottom:0"><h2 style="padding:0;width:100%">${block.title}</h2></div>`;
+    const row = document.createElement('div');
+    row.className = `row ${block.cls}`;
+    wrap.append(row);
+    for (const spec of block.cards) {
+      const slot = document.createElement('div');
+      slot.className = 'slot';
+      if (spec.width) slot.style.setProperty('--w', `${spec.width}px`);
+      slot.innerHTML = `<div class="label">${spec.label}</div>`;
+      const card = document.createElement('tv-control-card');
+      slot.append(card);
+      row.append(slot);
+      card.setConfig({ ...BASE, theme: spec.theme, style: spec.style });
+      card.hass = { states: STATES, user: { id: 'demo' }, themes: { darkMode: true }, callService: async () => {} };
+      pending.push({ card, spec });
+    }
+    document.getElementById('stage').append(wrap);
+  }
+
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+  for (const { card, spec } of pending) {
+    const root = card.shadowRoot;
+    root.append(styleTpl.content.cloneNode(true));
+    const glass = root.querySelector('.glass');
+    glass.classList.add('yt-on', `yt-${spec.variant}`);
+    const ad = spec.state === 'ad';
+    const duration = spec.duration ?? VIDEO.duration;
+    const yt = document.createElement('div');
+    yt.className = 'yt';
+    yt.innerHTML = `
+      <div class="yt-thumb">
+        <img alt="" src="${spec.broken ? 'https://invalid.invalid/x.jpg' : thumb(VIDEO.id)}">
+        <div class="fallback"><ha-icon icon="mdi:youtube"></ha-icon></div>
+        ${spec.state === 'paused' ? '<div class="state"><ha-icon icon="mdi:pause"></ha-icon></div>' : ''}
+        ${ad ? '<span class="badge">Anuncio</span>' : ''}
+      </div>
+      <div class="yt-text">
+        <div class="yt-title">${VIDEO.title}</div>
+        <div class="yt-channel"><ha-icon icon="mdi:youtube"></ha-icon><span>${VIDEO.channel}</span></div>
+      </div>`;
+    const progress = document.createElement('div');
+    progress.className = 'yt-progress';
+    progress.innerHTML = `<div class="yt-bar"><i></i></div><span class="yt-time"></span>`;
+    if (spec.variant === 'b') {
+      const bg = document.createElement('div');
+      bg.className = 'yt-bg';
+      if (!spec.broken) bg.style.backgroundImage = `url(${thumb(VIDEO.id)})`;
+      glass.append(bg);
+    }
+    glass.append(yt, progress);
+    yt.querySelector('img').addEventListener('error', () => yt.querySelector('.yt-thumb').classList.add('broken'));
+
+    let pos = spec.pos;
+    const paint = () => {
+      progress.querySelector('i').style.setProperty('--p', `${(pos / duration) * 100}%`);
+      progress.querySelector('.yt-time').textContent = ad ? `Anuncio · ${fmt(duration - pos)}` : `${fmt(pos)} / ${fmt(duration)}`;
+    };
+    paint();
+    if (spec.state !== 'paused') setInterval(() => { pos = (pos + 1) % duration; paint(); }, 1000);
+  }
+  for (const { card } of pending) card.shadowRoot.getAnimations().forEach((a) => a.finish());
+  document.body.dataset.ready = "1";
+</script>
+</body>
+</html>

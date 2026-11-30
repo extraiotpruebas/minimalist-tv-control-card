@@ -37,6 +37,8 @@ visual guarda el formato nuevo v4. Ver [docs/ARCHITECTURE.md](docs/ARCHITECTURE.
   DOM) y cada render agregaba un listener nuevo a `document`.
 - Al arrancar, el modo Roku se cargaba para la TV equivocada, y en la variante v3 no
   se restauraba correctamente la TV guardada.
+- Un nombre de TV largo ya no queda debajo de los botones del encabezado (ni del selector
+  TV | Roku): se recorta con "…".
 - Vibración háptica doble, `exit_icon` ignorado, mapeo incorrecto de fuentes en
   Samsung, valor `'pendiente'` mandado a la TV y `console.log` de depuración.
 
@@ -86,6 +88,16 @@ visual guarda el formato nuevo v4. Ver [docs/ARCHITECTURE.md](docs/ARCHITECTURE.
   convierte un YAML viejo al formato v4 con un botón.
 - **`?tag=` en la URL del recurso** para instalar la v4 junto a otra versión y
   probarlas en el mismo HA (`type: custom:tv-control-card-v4`).
+- **Video de YouTube en la pantalla:** con YouTube en la TV, la pantalla muestra el
+  título, el canal, la miniatura y una barra de avance. `media_thumbnail` (por
+  defecto sí) y `media_backdrop` (fondo difuminado con los colores del video, por
+  defecto no) eligen el estilo; sin miniatura disponible se ve solo el ícono. La
+  entidad se detecta por el dispositivo de la TV o se indica con `youtube_entity`.
+- **Botones extra en el encabezado.** Además de `top_left`, hasta dos más (`top_2`, `top_3`) a
+  la izquierda de encender, con cualquier acción (script, secuencia como un PIN, fuente, tecla…).
+  No aparecen hasta agregarlos con "+ Botón del encabezado" en el editor. Con más de un botón
+  arriba, cada uno toma un color: el que elijas (`color`) o uno fijo por posición (violeta, ámbar
+  y verde). Los tres aceptan `label` para el lector de pantalla y el tooltip. Con Roku se ocultan.
 - `card_id` opcional (se deriva de las entidades si falta).
 - 18 fuentes en el catálogo de streaming, con color de marca (`accent`).
 - Avisos en la consola del navegador cuando el YAML tiene claves que no se entienden.
@@ -102,6 +114,10 @@ visual guarda el formato nuevo v4. Ver [docs/ARCHITECTURE.md](docs/ARCHITECTURE.
   paneles no se guarda en el YAML.
 - El modo `navegacion` se migra al modo `menu` (Inicio, Menú, Salir, Atrás) con los
   íconos de cada acción.
+- **`overrides.buttons` se hereda botón por botón.** Antes, una TV con sus propios botones
+  perdía todos los globales (incluido el del encabezado). Ahora solo cambian los que pongas en
+  esa TV; `null` quita un botón extra del encabezado y `{}` vuelve uno al predeterminado. En el
+  editor, "+ Botones propios" arranca vacío y cada botón dice "como en la config global".
 - El botón del encabezado se llama `top_left` en v4 (antes `exit_*`). Con Roku es el
   selector TV | Roku y su acción configurada se ignora (se avisa en la consola).
 - `colorMode` pasa a ser `theme` y `modelConfig`/`type` pasan a ser `platform`; los

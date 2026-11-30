@@ -124,7 +124,7 @@
 
   check(q('[data-ref="name"]').textContent === 'Sala' && q('[data-ref="state"]').textContent === 'HDMI 1', 'nombre y pantalla con la fuente (HDMI 1)');
   check(q('.card').dataset.style === 'relieve', 'sin "style" en el YAML → estilo relieve');
-  check(q('[data-act="top_left"]').hidden, 'el botón propio se oculta si solo repite el EXIT de abajo');
+  check(q('[data-act="header"][data-id="top_left"]').hidden, 'el botón propio se oculta si solo repite el EXIT de abajo');
   set('media_player.sala', 'unavailable');
   await frame();
   check(q('.card').dataset.status === 'unavailable' && q('[data-ref="state"]').textContent === 'Sin conexión', 'unavailable se muestra como "Sin conexión"');
@@ -236,7 +236,7 @@
   const pointer = (type, el) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, composed: true, pointerId: 7, button: 0, isPrimary: true }));
 
   check(q3('.card').dataset.roku === 'true', 'TV con Roku y nada guardado → arranca en modo Roku (como producción)');
-  check(!q3('[data-ref="switch"]').hidden && q3('[data-act="target"][data-id="roku"]').getAttribute('aria-pressed') === 'true' && q3('[data-act="top_left"]').hidden,
+  check(!q3('[data-ref="switch"]').hidden && q3('[data-act="target"][data-id="roku"]').getAttribute('aria-pressed') === 'true' && q3('[data-act="header"][data-id="top_left"]').hidden,
     'con Roku: selector TV | Roku visible (Roku activo) y sin botón propio');
   check(q3('[data-ref="state"]').textContent === 'Home' && q3('[data-ref="nowSub"]').textContent === 'En el Roku', 'la pantalla muestra la app del Roku');
   n = calls.length;
@@ -770,6 +770,96 @@
   await frame(); await frame();
   check(JSON.stringify(emitted.at(-1).palette) === '{"light":"noche","dark":"noche"}' && !!eq('[data-key="general.pal"] [data-name="light"]') && !!eq('[data-key="general.pal"] [data-name="dark"]'),
     '"Distinta en claro y oscuro" muestra un selector para cada tema');
+
+  {
+    const yt = (state, extra = {}) => S('media_player.yt', state, {
+      media_title: 'Video de prueba', media_artist: 'Canal', media_content_id: 'abc', entity_picture: '/no-existe.jpg',
+      media_duration: 200, media_position: 50, media_position_updated_at: new Date().toISOString(), ...extra,
+    });
+    const ytStates = (ytState) => ({ 'media_player.tvyt': S('media_player.tvyt', 'on', { source: 'YouTube' }), 'media_player.yt': ytState });
+    const mk = async (extra) => {
+      const c = document.createElement('tv-control-card');
+      document.getElementById('cards').append(c);
+      c.setConfig({ card_id: 'selftest-yt', tvs: [{ name: 'YT', entity: 'media_player.tvyt', platform: 'samsung', youtube_entity: 'media_player.yt' }], modes: ['menu', 'busqueda', 'audio'], ...extra });
+      c.hass = { states: ytStates(yt('playing', { entity_picture: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==' })), user: { id: 'selftest' }, callService };
+      await c.updateComplete;
+      return c;
+    };
+    const yq = (c, sel) => c.shadowRoot.querySelector(sel);
+
+    const a = await mk({});
+    check(yq(a, '[data-ref="state"]').textContent === 'Video de prueba' && yq(a, '[data-ref="nowSub"]').textContent.includes('Canal'), 'YouTube: título del video y canal en la pantalla');
+    check(!!yq(a, '[data-ref="thumb"] img') && !yq(a, '.backdrop') && !yq(a, '[data-ref="nowIcon"]'), 'por defecto (A): miniatura, sin fondo difuminado');
+    check(yq(a, '[data-ref="progress"]')?.getAttribute('aria-hidden') === 'true' && /0:5\d \/ 3:20/.test(yq(a, '.time').textContent), 'barra con tiempo, oculta al lector de pantalla');
+    check(!!a._ticker, 'reproduciendo: el reloj de 1 s está activo');
+    a.hass = { ...a.hass, states: ytStates(yt('paused', { entity_picture: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==' })) };
+    await a.updateComplete;
+    check(!a._ticker && !!yq(a, '.thumb-state'), 'en pausa: se detiene el reloj y se ve el ícono de pausa');
+    a.hass = { ...a.hass, states: ytStates(yt('playing')) };
+    await a.updateComplete;
+    for (let i = 0; i < 40 && yq(a, '[data-ref="thumb"]'); i++) { await sleep(25); await a.updateComplete; }
+    check(!yq(a, '[data-ref="thumb"]') && !!yq(a, '[data-ref="nowIcon"]') && getComputedStyle(yq(a, '[data-ref="nowIcon"]')).backgroundImage === 'none',
+      'sin miniatura (la imagen falla): solo el ícono, sin recuadro');
+    a.remove();
+    check(!a._ticker, 'al quitar la tarjeta del DOM se limpia el reloj');
+
+    const b = await mk({ media_backdrop: true });
+    check(!!yq(b, '.glass.has-backdrop .backdrop') && !!yq(b, '[data-ref="thumb"]'), 'media_backdrop: fondo difuminado + miniatura (B)');
+    b.remove();
+    const c = await mk({ media_thumbnail: false, media_backdrop: true });
+    check(!yq(c, '[data-ref="thumb"]') && !!yq(c, '[data-ref="nowIcon"]') && !!yq(c, '.backdrop'), 'sin miniatura y con fondo: ícono sobre el fondo');
+    c.remove();
+    const d = await mk({ media_thumbnail: false });
+    check(!yq(d, '[data-ref="thumb"]') && !yq(d, '.backdrop') && !!yq(d, '[data-ref="progress"]'), 'sin miniatura ni fondo: ícono, texto y barra');
+    d.remove();
+  }
+
+  {
+    out.push('', '— botones del encabezado —');
+    const mk = async (buttons, tv = {}) => {
+      const c = document.createElement('tv-control-card');
+      document.getElementById('cards').append(c);
+      c.setConfig({ card_id: 'selftest-hd', tvs: [{ name: 'Terraza Mesas de Trabajo con nombre largo', entity: 'media_player.hd', platform: 'samsung', ...tv }], modes: ['menu', 'busqueda', 'audio'], buttons });
+      c.hass = { states: { 'media_player.hd': S('media_player.hd', 'on', { source: 'HDMI 1' }) }, user: { id: 'selftest' }, callService };
+      await c.updateComplete;
+      return c;
+    };
+    const hq = (c, sel) => [...c.shadowRoot.querySelectorAll(sel)];
+    const three = await mk({
+      top_left: { icon: 'mdi:palette', action: 'script.modo_arte', label: 'Modo arte' },
+      top_2: { icon: 'mdi:numeric', action: { type: 'sequence', steps: ['digit_0', 'digit_2', 'digit_4'], delay: 10 } },
+      top_3: { action: 'script.luces', color: '#ff0000' },
+    });
+    const btns = hq(three, '.head [data-act="header"]');
+    const order = [...three.shadowRoot.querySelector('.head').children].map((el) => el.dataset.id ?? el.dataset.act ?? el.className);
+    check(btns.length === 3 && btns.every((b) => !b.hidden) && order.slice(-4).join() === 'top_left,top_2,top_3,power', 'tres botones arriba, en orden, a la izquierda de encender');
+    check(btns.map((b) => b.style.getPropertyValue('--fx')).join() === '#7c4dff,#f59e0b,#ff0000' && btns.every((b) => b.classList.contains('fx')),
+      'con varios: color fijo por posición o el elegido');
+    check(btns[0].getAttribute('aria-label') === 'Modo arte' && btns[0].title === 'Modo arte', 'la etiqueta llega al lector de pantalla y al tooltip');
+    const name = three.shadowRoot.querySelector('.tv-name');
+    check(name.getBoundingClientRect().right <= btns[0].getBoundingClientRect().left + 1, 'un nombre largo se recorta y no queda debajo de los botones');
+    let n = calls.length;
+    btns[0].click();
+    await sleep(30);
+    check(callsSince(n).some((x) => x.startsWith('script.turn_on') && x.includes('script.modo_arte')), 'un toque ejecuta la acción (script)');
+    n = calls.length;
+    btns[1].click();
+    await sleep(120);
+    check(callsSince(n).filter((x) => x.includes('KEY_')).length === 3, 'el PIN manda sus 3 teclas');
+    three.remove();
+
+    const one = await mk({ top_left: { action: 'script.modo_arte', color: '#ff0000' } });
+    const solo = hq(one, '.head [data-act="header"]');
+    check(solo.length === 1 && !solo[0].classList.contains('fx'), 'con un solo botón no hay color (como antes)');
+    one.remove();
+    const extrasOnly = await mk({ top_2: { action: 'script.a' }, top_3: { action: 'script.b' } });
+    const eo = hq(extrasOnly, '.head [data-act="header"]');
+    check(eo[0].hidden && !eo[1].hidden && !eo[2].hidden && eo[1].classList.contains('fx'), 'top_left con Salir se oculta; los extras se ven con color');
+    extrasOnly.remove();
+    const roku = await mk({ top_left: { action: 'script.a' }, top_2: { action: 'script.b' } }, { companion: { media_entity: 'media_player.roku' } });
+    check(hq(roku, '.head [data-act="header"]').every((b) => b.hidden) && !roku.shadowRoot.querySelector('[data-ref="switch"]').hidden, 'con Roku se ocultan y queda TV | Roku');
+    roku.remove();
+  }
 
   out.push('', failures ? `✗ ${failures} fallaron` : '✓ todo bien');
   const pre = document.getElementById('out');

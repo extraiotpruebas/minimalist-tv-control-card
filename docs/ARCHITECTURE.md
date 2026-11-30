@@ -121,6 +121,7 @@ actualizados.
       defaultPad: { up: { icon, action }, left, right, down },   // touchpad sin modo activo
       streaming: [{ index, source, icon, action, accent }] × 4,  // source = entrada de SOURCES
       buttons: { top_left, power, center, back, home, exit, menu }  // { icon, action }
+      header: [{ id, icon, action, color, label }],  // top_left siempre; top_2/top_3 solo si se agregaron
     }
   }]
 }
@@ -129,9 +130,15 @@ actualizados.
 - Todas las `action` del modelo ya pasaron por `parseAction`: son objetos o `null`.
 - **Overrides:** si una TV no tiene `overrides`, su `settings` es **el mismo objeto**
   que el global (no una copia). Si los tiene, se resuelve `resolveSettings({ ...raw,
-  ...overrides })`. El merge es **superficial**: una categoría propia (`buttons`,
-  `streaming`, …) reemplaza a la global completa. Por eso el editor, al activar una
-  categoría propia, copia primero la global.
+  ...overrides })`. El merge es **superficial**: una categoría propia (`streaming`,
+  `modes`, …) reemplaza a la global completa, y por eso el editor, al activarla, copia
+  primero la global. **Excepción: `buttons`** se mezcla botón por botón
+  (`{ ...raw.buttons, ...overrides.buttons }`): `null` quita un botón extra del encabezado
+  en esa TV y `{}` vuelve uno al predeterminado. `serializeV4` escribe en `overrides.buttons`
+  solo los botones que difieren del global (`buttonsDiff`).
+- **Encabezado:** `headerButtons()` (`card/logic.js`) decide qué se ve y de qué color. Con
+  Roku se ocultan todos; `top_left` con solo EXIT se oculta; el color (`color` o
+  `HEADER_COLORS` por posición) solo se aplica si hay más de un botón visible.
 - **Detección de formato:** es v4 si aparece alguna de `modes`, `buttons`, `streaming`,
   `custom_modes`, `default_pad`, `theme`, o si alguna TV tiene `platform`/`companion`.
 
@@ -256,7 +263,7 @@ Un listener por tipo en el `shadowRoot`. Cada botón lleva `data-act`:
 | `pad` (`data-dir`) | dirección del touchpad (`_pad` según el modo) |
 | `center` | OK, o Encender con la TV apagada (`_onCenter`) |
 | `bottom` (`data-id`) | back / home / exit / menu |
-| `top_left` | botón propio del encabezado |
+| `header` (`data-id`) | botones del encabezado: `top_left`, `top_2`, `top_3` |
 | `target` | selector TV / Roku |
 | `power` | encender / apagar |
 | `stream` (`data-index`) | botón de streaming |

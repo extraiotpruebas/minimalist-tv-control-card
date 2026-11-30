@@ -19,6 +19,26 @@ function padButton(v, dir) {
     aria-label=${KEYS[dir].label} aria-expanded=${p.expanded ?? nothing} ?disabled=${v.locked}><ha-icon icon=${icon(p.icon)}></ha-icon></button>`;
 }
 
+function screenTemplate(v) {
+  const m = v.media;
+  const sub = m?.thumb && v.now.sub
+    ? html`<ha-icon class="sub-ico" icon=${icon(v.now.icon)}></ha-icon><span class="sub-text">${v.now.sub}</span>`
+    : v.now.sub || nothing;
+  return html`<div class="glass ${classMap({ media: !!m, 'has-backdrop': !!m?.backdrop })}" data-ref="glass">
+    ${m?.backdrop ? html`<div class="backdrop" aria-hidden="true"><i style=${styleMap({ backgroundImage: `url("${m.backdrop}")` })}></i></div>` : nothing}
+    ${m?.thumb
+      ? html`<div class="thumb" data-ref="thumb"><img alt="" src=${m.thumb} data-pic=${m.key}>${m.paused ? html`<span class="thumb-state"><ha-icon icon="mdi:pause"></ha-icon></span>` : nothing}${m.ad ? html`<span class="badge">Anuncio</span>` : nothing}</div>`
+      : html`<ha-icon class="now-icon" data-ref="nowIcon" icon=${icon(v.now.icon)}></ha-icon>`}
+    <div class="now-text">
+      <div class="now-title" data-ref="state">${v.now.title}</div>
+      <div class="now-sub" data-ref="nowSub">${sub}</div>
+    </div>
+    ${m?.time ? html`<div class="progress" data-ref="progress" aria-hidden="true">${m.progress !== null
+      ? html`<div class="bar"><i style=${styleMap({ '--p': `${m.progress}%` })}></i></div>`
+      : html`<span></span>`}<span class="time">${m.time}</span></div>` : nothing}
+  </div>`;
+}
+
 function cardTemplate(v) {
   return html`
 <ha-card class="card ${classMap({ multi: v.multi })}" data-ref="card"
@@ -34,21 +54,14 @@ function cardTemplate(v) {
         <button type="button" data-act="target" data-id="tv" aria-pressed=${String(!v.roku)}>TV</button>
         <button type="button" data-act="target" data-id="roku" aria-pressed=${String(v.roku)}>Roku</button>
       </div>
-      <button type="button" class="round" data-act="top_left" data-ref="topLeft" ?hidden=${v.topLeft.hidden}
-        aria-label=${v.topLeft.label} aria-expanded=${v.topLeft.expanded ?? nothing}><ha-icon icon=${icon(v.topLeft.icon)}></ha-icon></button>
+      ${repeat(v.header, (b) => b.id, (b) => html`<button type="button" class="round ${classMap({ fx: !!b.color })}" data-act="header" data-id=${b.id}
+        ?hidden=${b.hidden} aria-label=${b.label} title=${b.label} aria-expanded=${b.expanded ?? nothing}
+        style=${styleMap({ '--fx': b.color ?? undefined })}><ha-icon icon=${icon(b.icon)}></ha-icon></button>`)}
       <button type="button" class="round power" data-act="power" data-ref="power" aria-label="Encender o apagar"><ha-icon icon=${icon(v.powerIcon)}></ha-icon></button>
     </header>
     <div class="picker" data-ref="picker" role="listbox" ?hidden=${!v.pickerOpen}>${repeat(v.tvs, (tv) => tv.index, (tv) =>
       html`<button type="button" class="picker-item ${classMap({ active: tv.active })}" data-act="tv" data-index=${tv.index} role="option" aria-selected=${String(tv.active)}><ha-icon class="tv-ico" icon=${tv.icon}></ha-icon><span>${tv.name}</span><ha-icon class="check" icon="mdi:check"></ha-icon></button>`)}</div>
-    <div class="screen" aria-live="polite">
-      <div class="glass">
-        <ha-icon class="now-icon" data-ref="nowIcon" icon=${icon(v.now.icon)}></ha-icon>
-        <div class="now-text">
-          <div class="now-title" data-ref="state">${v.now.title}</div>
-          <div class="now-sub" data-ref="nowSub">${v.now.sub || nothing}</div>
-        </div>
-      </div>
-    </div>
+    <div class="screen" aria-live="polite">${screenTemplate(v)}</div>
     <section class="apps">${v.streaming.map((s) =>
       html`<button type="button" class="app ${classMap({ active: s.active, loading: s.loading })}" data-act="stream" data-index=${s.index} aria-label=${s.name}><ha-icon icon=${icon(s.icon)}></ha-icon></button>`)}</section>
     <section class="pad">

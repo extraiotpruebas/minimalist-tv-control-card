@@ -1,5 +1,5 @@
 import { KEYS, TV_ONLY_KEYS } from '../actions/keys.js';
-import { SOURCES } from '../config/catalogs.js';
+import { HEADER_BUTTONS, HEADER_COLORS, SOURCES } from '../config/catalogs.js';
 import { has } from '../util.js';
 
 function tvStatus(stateObj) {
@@ -109,8 +109,56 @@ function resolveSourceName(stateObj, candidates) {
   return candidates[0];
 }
 
-function describeNow({ status, busy, roku, hasCompanion, tvState, rokuState, streaming }) {
-  const blank = { sub: '', accent: null, sourceId: null };
+const YT_ACTIVE = new Set(['playing', 'paused', 'buffering']);
+const YT_ID = /^[\w-]{11}$/;
+
+function nowPlaying(stateObj) {
+  if (!stateObj || !YT_ACTIVE.has(stateObj.state)) return null;
+  const a = stateObj.attributes ?? {};
+  const title = a.title ?? a.media_title;
+  if (!title) return null;
+  const videoId = a.video_id ?? a.media_content_id ?? null;
+  const num = (v) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : null);
+  const at = Date.parse(a.position_updated_at ?? a.media_position_updated_at ?? '');
+  return {
+    state: stateObj.state,
+    title: String(title),
+    channel: a.channel ?? a.media_artist ?? '',
+    videoId,
+    picture: YT_ID.test(videoId ?? '') ? `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg` : (a.thumbnail ?? a.entity_picture ?? null),
+    duration: num(a.duration ?? a.media_duration),
+    position: num(a.position ?? a.media_position),
+    positionAt: Number.isFinite(at) ? at : null,
+    ad: a.ad_playing === true,
+  };
+}
+
+function playbackPosition(media, nowMs) {
+  if (!media || media.position === null) return null;
+  let pos = media.position;
+  if (media.state === 'playing' && media.positionAt !== null) pos += Math.max(0, nowMs - media.positionAt) / 1000;
+  return media.duration ? Math.min(pos, media.duration) : pos;
+}
+
+function formatTime(seconds) {
+  const s = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const ss = String(s % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
+}
+
+function findYoutubeEntity(entities, tvEntity) {
+  const deviceId = entities?.[tvEntity]?.device_id;
+  if (!deviceId) return null;
+  for (const e of Object.values(entities)) {
+    if (e.device_id === deviceId && e.platform === 'extraiot_youtube_tv' && e.entity_id.startsWith('sensor.')) return e.entity_id;
+  }
+  return null;
+}
+
+function describeNow({ status, busy, roku, hasCompanion, tvState, rokuState, streaming, youtube = null }) {
+  const blank = { sub: '', accent: null, sourceId: null, media: null };
   if (busy) return { ...blank, title: busy, icon: 'mdi:television' };
   if (status === 'unavailable') return { ...blank, title: 'Sin conexión', sub: 'Revisa que la TV esté conectada a la red.', icon: 'mdi:wifi-off' };
   if (status === 'off') return { ...blank, title: 'Apagada', icon: 'mdi:television-off' };
@@ -122,9 +170,11 @@ function describeNow({ status, busy, roku, hasCompanion, tvState, rokuState, str
 
   if (source) {
     const slot = streaming.find((sl) => sl.source.id === source.id);
+    const media = !roku && source.id === 'YouTube' ? youtube : null;
     return {
-      title: source.name,
-      sub,
+      title: media ? media.title : source.name,
+      sub: media ? media.channel : sub,
+      media,
       icon: slot?.icon ?? source.icon,
       accent: slot?.accent ?? source.accent ?? (roku ? ROKU_ACCENT : null),
       sourceId: source.id,
@@ -138,6 +188,7 @@ function describeNow({ status, busy, roku, hasCompanion, tvState, rokuState, str
     icon: roku ? 'mdi:remote-tv' : /hdmi/i.test(raw ?? '') ? 'mdi:hdmi-port' : 'mdi:television-play',
     accent: roku ? ROKU_ACCENT : null,
     sourceId: null,
+    media: null,
   };
 }
 
@@ -177,4 +228,21 @@ function paletteTokens(palette) {
   return t;
 }
 
-export { CENTER_GUARD_MS, SOURCE_ATTEMPTS, StateWaiters, TIMING, describeNow, paletteTokens, resolvePalette, resolveSourceName, routeAction, sourceMatches, storage, tvStatus };
+function headerButtons(header, { hidden = false } = {}) {
+  const plainExit = (b) => b.id === 'top_left' && b.action?.type === 'key' && b.action.key === 'exit';
+  const visible = hidden ? [] : header.filter((b) => b.action && !plainExit(b));
+  const colored = visible.length > 1;
+  return header.map((b) => {
+    const shown = visible.includes(b);
+    return {
+      id: b.id,
+      hidden: !shown,
+      icon: b.icon,
+      label: b.label ?? (b.action?.type === 'service' ? b.action.data?.entity_id : 'Acción'),
+      color: shown && colored ? (b.color ?? HEADER_COLORS[HEADER_BUTTONS.indexOf(b.id)]) : null,
+      action: b.action,
+    };
+  });
+}
+
+export { CENTER_GUARD_MS, headerButtons, SOURCE_ATTEMPTS, StateWaiters, TIMING, describeNow, findYoutubeEntity, formatTime, nowPlaying, paletteTokens, playbackPosition, resolvePalette, resolveSourceName, routeAction, sourceMatches, storage, tvStatus };

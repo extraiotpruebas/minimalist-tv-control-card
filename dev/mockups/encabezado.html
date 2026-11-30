@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup botones del encabezado</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@mdi/font@7.4.47/css/materialdesignicons.min.css">
+<style>
+  body { margin: 0; font: 14px/1.4 system-ui, sans-serif; color: #222; background: #fff; }
+  h1 { font-size: 20px; margin: 24px 28px 4px; }
+  h2 { font-size: 15px; margin: 0; }
+  .dark h2 { color: #e8ebf0; }
+  p.note { margin: 0 28px 12px; color: #667; max-width: 900px; }
+  .row { display: flex; flex-wrap: wrap; gap: 28px; padding: 16px 28px 28px; justify-content: center; align-items: flex-start; }
+  .dark { background: #111418; }
+  .light { background: #eef1f5; }
+  .slot { width: var(--w, 360px); }
+  .label { font-size: 12px; color: #667; margin-bottom: 6px; text-align: center; }
+  .dark .label { color: #9aa3ae; }
+</style>
+<script>
+  const MDI_CSS = 'https://cdn.jsdelivr.net/npm/@mdi/font@7.4.47/css/materialdesignicons.min.css';
+  customElements.define('ha-icon', class extends HTMLElement {
+    static observedAttributes = ['icon'];
+    constructor() {
+      super();
+      this.attachShadow({ mode: 'open' }).innerHTML = `
+        <link rel="stylesheet" href="${MDI_CSS}">
+        <style>
+          :host { display: inline-flex; align-items: center; justify-content: center;
+                  width: var(--mdc-icon-size, 24px); height: var(--mdc-icon-size, 24px); }
+          i { font-size: var(--mdc-icon-size, 24px); line-height: 1; font-style: normal; }
+        </style><i></i>`;
+    }
+    attributeChangedCallback() {
+      const [set, name = ''] = (this.getAttribute('icon') || '').split(':');
+      this.shadowRoot.querySelector('i').className = set === 'mdi' ? `mdi mdi-${name}` : '';
+    }
+  });
+  customElements.define('ha-card', class extends HTMLElement {});
+</script>
+</head>
+<body>
+<h1>Botones del encabezado: elige A o B</h1>
+<p class="note">Tarjeta real (de <code>dist/</code>); solo los botones de color son maqueta. <b>A · tinte</b>: fondo suave del color con el ícono en ese color. <b>B · sólido</b>: botón lleno del color con el ícono blanco. Con un solo botón del encabezado queda como hoy (sin color); con Roku se ocultan.</p>
+<main id="stage"></main>
+
+<template id="fx-style">
+<style>
+  /* Arreglo propuesto para la tarjeta real: el nombre se recorta con … en vez de pasar debajo de los botones */
+  .tv-name { max-width: 100%; }
+  /* A · tinte */
+  .card[data-style] .round.fx.tint {
+    color: var(--fx);
+    background: color-mix(in srgb, var(--fx) 16%, var(--tv-raised, transparent));
+    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--fx) 45%, transparent), 0 6px 14px -8px var(--tv-shadow);
+  }
+  .card[data-style][data-theme="dark"] .round.fx.tint {
+    background: color-mix(in srgb, var(--fx) 22%, transparent);
+    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--fx) 55%, transparent), 0 0 16px -5px var(--fx);
+  }
+  /* B · sólido */
+  .card[data-style] .round.fx.solid {
+    color: #fff;
+    background: linear-gradient(180deg, color-mix(in srgb, var(--fx) 88%, #fff), var(--fx));
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3), 0 6px 14px -6px color-mix(in srgb, var(--fx) 70%, transparent);
+  }
+  .card[data-style][data-theme="dark"] .round.fx.solid { box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.25), 0 0 18px -4px var(--fx); }
+  .card .round.fx:active { transform: scale(0.95); }
+</style>
+</template>
+
+<script type="module">
+  await import('../../dist/minimalist-tv-control-card.js');
+
+  const BUTTONS = [
+    { icon: 'mdi:palette', color: '#7c4dff', label: 'Modo arte' },
+    { icon: 'mdi:numeric', color: '#f59e0b', label: 'PIN' },
+    { icon: 'mdi:lightbulb-group', color: '#10b981', label: 'Luces de cine' },
+  ];
+  const SOURCES = ['HDMI 1', 'HDMI 2', 'Netflix', 'YouTube', 'Spotify'];
+  const STATES = {
+    'media_player.sala': { entity_id: 'media_player.sala', state: 'on', attributes: { source: 'Netflix', source_list: SOURCES } },
+    'media_player.roku': { entity_id: 'media_player.roku', state: 'on', attributes: { app_name: 'Home' } },
+  };
+  const BASE = {
+    card_id: 'demo',
+    tvs: [{ name: 'Terraza Mesas de Trabajo', entity: 'media_player.sala', platform: 'samsung' }],
+    modes: ['menu', 'busqueda', 'audio'],
+    streaming: [{ source: 'netflix' }, { source: 'YouTube' }, { source: 'spotify' }],
+    buttons: { top_left: { icon: BUTTONS[0].icon, action: 'script.modo_arte' } },
+  };
+
+  const BLOCKS = [
+    { title: 'Tablet horizontal, tema claro', cls: 'light', cards: [
+      { label: 'A · tinte, 3 botones', fx: 'tint', count: 3, theme: 'light', style: 'relieve', width: 700 },
+      { label: 'B · sólido, 3 botones', fx: 'solid', count: 3, theme: 'light', style: 'relieve', width: 700 },
+    ] },
+    { title: 'Teléfono, tema oscuro', cls: 'dark', cards: [
+      { label: 'A · tinte (cristal)', fx: 'tint', count: 3, theme: 'dark', style: 'cristal' },
+      { label: 'B · sólido (cristal)', fx: 'solid', count: 3, theme: 'dark', style: 'cristal' },
+      { label: 'A · tinte (halo)', fx: 'tint', count: 3, theme: 'dark', style: 'halo' },
+      { label: 'B · sólido (halo)', fx: 'solid', count: 3, theme: 'dark', style: 'halo' },
+    ] },
+    { title: 'Casos especiales', cls: 'dark', cards: [
+      { label: 'Teléfono angosto (320 px), A', fx: 'tint', count: 3, theme: 'dark', style: 'relieve', width: 320 },
+      { label: 'Dos botones (A): los dos con color', fx: 'tint', count: 2, theme: 'dark', style: 'relieve' },
+      { label: 'Un solo botón: sin color (como hoy)', count: 1, theme: 'dark', style: 'relieve' },
+      { label: 'Con Roku: se ocultan, queda TV | Roku', roku: true, theme: 'dark', style: 'relieve' },
+    ] },
+  ];
+
+  const styleTpl = document.getElementById('fx-style');
+  const pending = [];
+  for (const block of BLOCKS) {
+    const wrap = document.createElement('section');
+    wrap.className = block.cls;
+    wrap.innerHTML = `<div class="row" style="padding-bottom:0;justify-content:flex-start"><h2>${block.title}</h2></div>`;
+    const row = document.createElement('div');
+    row.className = 'row';
+    wrap.append(row);
+    for (const spec of block.cards) {
+      const slot = document.createElement('div');
+      slot.className = 'slot';
+      if (spec.width) slot.style.setProperty('--w', `${spec.width}px`);
+      slot.innerHTML = `<div class="label">${spec.label}</div>`;
+      const card = document.createElement('tv-control-card');
+      slot.append(card);
+      row.append(slot);
+      const config = { ...BASE, theme: spec.theme, style: spec.style };
+      if (spec.roku) config.tvs = [{ ...BASE.tvs[0], companion: { entity: 'media_player.roku' } }];
+      card.setConfig(config);
+      card.hass = { states: STATES, user: { id: 'demo' }, themes: { darkMode: true }, callService: async () => {} };
+      pending.push({ card, spec });
+    }
+    document.getElementById('stage').append(wrap);
+  }
+
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+  for (const { card, spec } of pending) {
+    const root = card.shadowRoot;
+    root.append(styleTpl.content.cloneNode(true));
+    if (spec.roku || !spec.count) continue;
+    const first = root.querySelector('[data-ref="topLeft"]');
+    const power = root.querySelector('[data-ref="power"]');
+    const buttons = [first];
+    for (let i = 1; i < spec.count; i++) {
+      const extra = first.cloneNode(true);
+      extra.removeAttribute('data-ref');
+      extra.querySelector('ha-icon').setAttribute('icon', BUTTONS[i].icon);
+      power.before(extra);
+      buttons.push(extra);
+    }
+    if (spec.count > 1) {
+      buttons.forEach((b, i) => {
+        b.classList.add('fx', spec.fx);
+        b.style.setProperty('--fx', BUTTONS[i].color);
+        b.setAttribute('aria-label', BUTTONS[i].label);
+        b.title = BUTTONS[i].label;
+      });
+    }
+  }
+  for (const { card } of pending) card.shadowRoot.getAnimations().forEach((a) => a.finish());
+  document.body.dataset.ready = '1';
+</script>
+</body>
+</html>

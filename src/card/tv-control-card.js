@@ -1,6 +1,6 @@
 import { LitElement, nothing, unsafeCSS } from 'lit';
 import { isHoldable } from '../actions/parse.js';
-import { CENTER_GUARD_MS, SOURCE_ATTEMPTS, StateWaiters, TIMING, describeNow, paletteTokens, resolvePalette, resolveSourceName, routeAction, sourceMatches, storage, tvStatus } from './logic.js';
+import { CENTER_GUARD_MS, SOURCE_ATTEMPTS, StateWaiters, TIMING, describeNow, findYoutubeEntity, headerButtons, formatTime, nowPlaying, paletteTokens, playbackPosition, resolvePalette, resolveSourceName, routeAction, sourceMatches, storage, tvStatus } from './logic.js';
 import { CARD_CSS } from './styles.js';
 import { cardTemplate } from './template.js';
 import { BOTTOM_BUTTONS, DIRECTIONS, MODE_ALIASES, SOURCES_BY_ID } from '../config/catalogs.js';
@@ -37,6 +37,9 @@ class TvControlCard extends LitElement {
     this._busy = new Map();
     this._loading = new Map();
     this._stats = { builds: 0, applies: 0, updates: 0 };
+    this._brokenPictures = new Set();
+    this._ticker = 0;
+    this._tickWanted = false;
   }
 
   createRenderRoot() {
@@ -56,6 +59,12 @@ class TvControlCard extends LitElement {
       if (this._ui.numpad) this._toggleNumpad(false);
       this._togglePicker(false);
     });
+    root.addEventListener('error', (e) => {
+      const key = e.target?.dataset?.pic;
+      if (!key) return;
+      this._brokenPictures.add(key);
+      this._schedule();
+    }, true);
     root.addEventListener('contextmenu', (e) => {
       if (e.target.closest?.('[data-act]')) e.preventDefault();
     });
@@ -102,6 +111,7 @@ class TvControlCard extends LitElement {
     document.removeEventListener('visibilitychange', this._onVisibility);
     this._togglePicker(false);
     clearTimeout(this._toastTimer);
+    this._syncTicker();
   }
 
   getCardSize() {
@@ -157,7 +167,18 @@ class TvControlCard extends LitElement {
 
   _watchedEntities() {
     const tv = this._tv;
-    return [tv.entity, tv.companion?.entity, this._model.controlModeEntity].filter(Boolean);
+    return [tv.entity, tv.companion?.entity, this._youtubeEntity, this._model.controlModeEntity].filter(Boolean);
+  }
+
+  get _youtubeEntity() {
+    const tv = this._tv;
+    if (tv.youtube) return tv.youtube;
+    const entities = this._hass?.entities;
+    const memo = this._ytMemo;
+    if (memo && memo.tv === tv.entity && memo.entities === entities) return memo.id;
+    const id = findYoutubeEntity(entities, tv.entity);
+    this._ytMemo = { tv: tv.entity, entities, id };
+    return id;
   }
 
   _watchedChanged(hass) {
@@ -192,6 +213,44 @@ class TvControlCard extends LitElement {
 
   firstUpdated() {
     this._stats.builds++;
+  }
+
+  updated() {
+    this._syncTicker();
+  }
+
+  _syncTicker() {
+    const want = this.isConnected && this._tickWanted && !document.hidden;
+    if (want && !this._ticker) this._ticker = setInterval(() => this._schedule(), 1000);
+    if (!want && this._ticker) {
+      clearInterval(this._ticker);
+      this._ticker = 0;
+    }
+  }
+
+  _mediaView(media) {
+    if (!media) {
+      this._tickWanted = false;
+      return null;
+    }
+    const { thumbnail, backdrop } = this._model.media;
+    const key = media.picture && !this._brokenPictures.has(media.picture) ? media.picture : null;
+    const url = key?.startsWith('/') ? (this._hass?.hassUrl?.(key) ?? key) : key;
+    const pos = playbackPosition(media, Date.now());
+    const timed = !!media.duration && pos !== null;
+    this._tickWanted = timed && media.state === 'playing';
+    let time = null;
+    if (timed) time = media.ad ? `Anuncio · ${formatTime(media.duration - pos)}` : `${formatTime(pos)} / ${formatTime(media.duration)}`;
+    else if (media.ad) time = 'Anuncio';
+    return {
+      key,
+      thumb: thumbnail ? url : null,
+      backdrop: backdrop ? url : null,
+      paused: media.state === 'paused',
+      ad: media.ad,
+      progress: timed ? Math.min(100, (pos / media.duration) * 100) : null,
+      time,
+    };
   }
 
   willUpdate() {
@@ -239,6 +298,7 @@ class TvControlCard extends LitElement {
       tvState: st,
       rokuState: roku ? this._hass?.states?.[tv.companion.entity] : null,
       streaming: settings.streaming,
+      youtube: roku ? null : nowPlaying(this._hass?.states?.[this._youtubeEntity]),
     });
     const theme = this._theme;
     const appSlot = now.sourceId ? settings.streaming.find((sl) => sl.source.id === now.sourceId) : null;
@@ -249,9 +309,6 @@ class TvControlCard extends LitElement {
     const expanded = (action) => (action?.type === 'numpad' ? String(this._ui.numpad) : undefined);
     const pad = this._pad;
     const loadingIndex = this._loading.get(tv.entity);
-
-    const topLeft = buttons.top_left;
-    const isPlainExit = topLeft.action?.type === 'key' && topLeft.action.key === 'exit';
 
     return {
       style: this._model.style,
@@ -270,12 +327,7 @@ class TvControlCard extends LitElement {
       name: tv.name,
       hasCompanion: !!tv.companion,
       pickerOpen: this._pickerOpen,
-      topLeft: {
-        hidden: !topLeft.action || isPlainExit || !!tv.companion,
-        icon: topLeft.icon,
-        label: topLeft.action?.type === 'service' ? topLeft.action.data?.entity_id : 'Acción',
-        expanded: expanded(topLeft.action),
-      },
+      header: headerButtons(settings.header, { hidden: !!tv.companion }).map(({ action, ...b }) => ({ ...b, expanded: expanded(action) })),
       powerIcon: buttons.power.icon,
       tvs: this._model.tvs.map((t, index) => ({
         index,
@@ -284,6 +336,7 @@ class TvControlCard extends LitElement {
         icon: t.platform === 'samsung' ? 'mdi:television' : 'mdi:television-play',
       })),
       now,
+      media: this._mediaView(now.media),
       streaming: settings.streaming.map((slot, index) => ({
         index,
         name: slot.source.name,
@@ -316,7 +369,7 @@ class TvControlCard extends LitElement {
       case 'pad':    return this._pad[el.dataset.dir]?.action ?? null;
       case 'center': return buttons.center.action;
       case 'bottom': return buttons[el.dataset.id]?.action ?? null;
-      case 'top_left': return this._tv.companion ? null : buttons.top_left.action;
+      case 'header': return this._tv.companion ? null : this._tv.settings.header.find((b) => b.id === el.dataset.id)?.action ?? null;
       default:       return null;
     }
   }
@@ -336,7 +389,7 @@ class TvControlCard extends LitElement {
       case 'center':   return this._onCenter();
       case 'pad':
       case 'bottom':   return this._press(this._actionFor(el));
-      case 'top_left': return this._press(this._actionFor(el));
+      case 'header':   return this._press(this._actionFor(el));
       case 'target':   return this._setRoku(el.dataset.id === 'roku');
       case 'power':    return this._power();
       case 'stream':   return this._stream(Number(el.dataset.index));
@@ -369,6 +422,7 @@ class TvControlCard extends LitElement {
 
   _onVisibility = () => {
     if (document.hidden) this._stopHold();
+    this._syncTicker();
   };
 
   async _startHold(el, action, pointerId) {

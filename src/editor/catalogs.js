@@ -59,7 +59,9 @@ const THEME_OPTIONS = [
 const TV_PLATFORM_OPTIONS = [{ value: 'lg', label: 'LG (webOS)' }, { value: 'samsung', label: 'Samsung' }];
 const DIRECTION_LABELS = { up: 'Arriba', left: 'Izquierda', right: 'Derecha', down: 'Abajo' };
 const BUTTON_LABELS = {
-  top_left: 'Botón del encabezado (izquierda)',
+  top_left: 'Botón del encabezado',
+  top_2: 'Botón del encabezado 2',
+  top_3: 'Botón del encabezado 3',
   power: 'Encender / apagar',
   center: 'Centro del touchpad (OK)',
   back: 'Atrás',

@@ -49,6 +49,14 @@
     off: {
       'media_player.sala': st('media_player.sala', 'off', { source_list: SOURCES }),
     },
+    youtube: {
+      'media_player.sala': st('media_player.sala', 'on', { source: 'YouTube', source_list: SOURCES }),
+      'media_player.yt': st('media_player.yt', 'playing', { media_title: 'Rick Astley - Never Gonna Give You Up (Official Video) (4K Remaster)', media_artist: 'Rick Astley', media_content_id: 'dQw4w9WgXcQ', media_duration: 213, media_position: 84, media_position_updated_at: new Date().toISOString() }),
+    },
+    youtubeSinImagen: {
+      'media_player.sala': st('media_player.sala', 'on', { source: 'YouTube', source_list: SOURCES }),
+      'media_player.yt': st('media_player.yt', 'paused', { media_title: 'Video sin miniatura disponible', media_artist: 'Canal', media_content_id: 'x', entity_picture: '/no-existe.jpg', media_duration: 213, media_position: 84 }),
+    },
     roku: {
       'media_player.sala': st('media_player.sala', 'on', { source: 'Roku OTT', source_list: SOURCES }),
       'media_player.roku': st('media_player.roku', 'on', { source: 'YouTube', app_name: 'YouTube' }),
@@ -64,7 +72,42 @@
   };
   const ROKU_TV = { name: 'Sala', entity: 'media_player.sala', platform: 'lg', companion: { media_entity: 'media_player.roku', remote_entity: 'remote.roku' } };
 
+  const YT = { ...BASE, tvs: [{ ...BASE.tvs[0], youtube_entity: 'media_player.yt' }] };
+  const HD_BUTTONS = {
+    top_left: { icon: 'mdi:palette', action: 'script.modo_arte', label: 'Modo arte' },
+    top_2: { icon: 'mdi:numeric', label: 'PIN', action: { type: 'sequence', steps: ['digit_0', 'digit_2', 'digit_4'], delay: 400 } },
+    top_3: { icon: 'mdi:lightbulb-group', action: 'script.luces_cine', label: 'Luces de cine' },
+  };
+  const HD = { ...BASE, tvs: [{ ...BASE.tvs[0], name: 'Terraza Mesas de Trabajo' }], buttons: { ...BASE.buttons, ...HD_BUTTONS } };
   const SETS = {
+    encabezado: [
+      { cls: 'light', cards: [
+        { label: '3 botones, tablet', config: { ...HD, theme: 'light' }, states: 'on', width: 700 },
+        { label: '2 botones (top_left con Salir)', config: { ...HD, theme: 'light', buttons: { top_2: HD_BUTTONS.top_2, top_3: HD_BUTTONS.top_3 } }, states: 'on' },
+      ] },
+      { cls: 'dark', cards: [
+        { label: 'relieve', config: { ...HD, theme: 'dark' }, states: 'on' },
+        { label: 'halo', config: { ...HD, style: 'halo', theme: 'dark' }, states: 'on' },
+        { label: 'cristal, color propio', config: { ...HD, style: 'cristal', theme: 'dark', buttons: { ...HD.buttons, top_3: { ...HD_BUTTONS.top_3, color: '#ec4899' } } }, states: 'on' },
+      ] },
+      { cls: 'dark', cards: [
+        { label: 'angosto 320', config: { ...HD, style: 'halo', theme: 'dark' }, states: 'on', width: 320 },
+        { label: 'extremo 270', config: { ...HD, style: 'halo', theme: 'dark' }, states: 'on', width: 270 },
+        { label: 'un solo botón', config: { ...HD, theme: 'dark', buttons: { top_left: HD_BUTTONS.top_left } }, states: 'on' },
+        { label: 'roku', config: { ...HD, theme: 'dark', tvs: [{ ...ROKU_TV, name: 'Terraza Mesas de Trabajo' }] }, states: 'roku' },
+      ] },
+    ],
+    youtube: [
+      { cls: 'light', cards: [
+        { label: 'A (por defecto)', config: { ...YT, theme: 'light' }, states: 'youtube', width: 700 },
+        { label: 'B', config: { ...YT, theme: 'light', media_backdrop: true }, states: 'youtube', width: 700 },
+      ] },
+      { cls: 'dark', cards: [
+        { label: 'solo fondo', config: { ...YT, style: 'cristal', theme: 'dark', media_thumbnail: false, media_backdrop: true }, states: 'youtube' },
+        { label: 'ninguno', config: { ...YT, style: 'cristal', theme: 'dark', media_thumbnail: false }, states: 'youtube' },
+        { label: 'imagen falla', config: { ...YT, style: 'halo', theme: 'dark' }, states: 'youtubeSinImagen' },
+      ] },
+    ],
     estilos: [
       { cls: 'dark', cards: ['relieve', 'halo', 'cristal'].map((style) => ({ config: { ...BASE, style, theme: 'dark' }, states: 'on', mode: 'audio' })) },
       { cls: 'light', cards: ['relieve', 'halo', 'cristal'].map((style) => ({ config: { ...BASE, style, theme: 'light' }, states: 'on', mode: 'audio' })) },

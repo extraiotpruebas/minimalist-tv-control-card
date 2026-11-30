@@ -1,5 +1,5 @@
 import { parseAction } from '../actions/parse.js';
-import { CUSTOM_MODE_IDS, DEFAULT_BUTTONS, DEFAULT_PAD, DEFAULT_STREAMING, DIRECTIONS, pad } from '../config/catalogs.js';
+import { CUSTOM_MODE_IDS, DEFAULT_BUTTONS, DEFAULT_PAD, DEFAULT_STREAMING, DIRECTIONS, HEADER_EXTRA_ICON, pad } from '../config/catalogs.js';
 import { STYLES, normalizeConfig, resolveSettings } from '../config/normalize.js';
 import { clone, sameJson } from './paths.js';
 
@@ -54,6 +54,16 @@ function serializeSettings(s) {
     if (!sameJson(b.action, parseAction(def.action))) entry.action = serializeAction(b.action);
     if (Object.keys(entry).length) buttons[id] = entry;
   }
+  for (const slot of s.header) {
+    const entry = slot.id === 'top_left' ? { ...buttons.top_left } : {};
+    if (slot.id !== 'top_left') {
+      if (slot.icon !== HEADER_EXTRA_ICON) entry.icon = slot.icon;
+      if (slot.action) entry.action = serializeAction(slot.action);
+    }
+    if (slot.label) entry.label = slot.label;
+    if (slot.color) entry.color = slot.color;
+    if (slot.id !== 'top_left' || Object.keys(entry).length) buttons[slot.id] = entry;
+  }
   return {
     modes: [...s.modes],
     custom_modes: customModes,
@@ -78,6 +88,8 @@ function serializeV4(raw) {
   if (typeof raw.type === 'string' && raw.type.startsWith('custom:')) out.type = raw.type;
   if (!model.cardId.startsWith('auto:')) out.card_id = model.cardId;
   if (model.style !== STYLES[0]) out.style = model.style;
+  if (!model.media.thumbnail) out.media_thumbnail = false;
+  if (model.media.backdrop) out.media_backdrop = true;
   if (model.theme !== 'dark') out.theme = model.theme;
   if (model.controlModeEntity) out.control_mode_entity = model.controlModeEntity;
   out.tvs = model.tvs.map((tv) => {
@@ -88,9 +100,13 @@ function serializeV4(raw) {
       if (tv.companion.entity) entry.companion.media_entity = tv.companion.entity;
       if (tv.companion.remote) entry.companion.remote_entity = tv.companion.remote;
     }
+    if (tv.youtube) entry.youtube_entity = tv.youtube;
     const own = serializeSettings(tv.settings);
     const overrides = {};
-    for (const k of Object.keys(own)) if (!sameJson(own[k], global[k])) overrides[k] = own[k];
+    for (const k of Object.keys(own)) {
+      if (sameJson(own[k], global[k])) continue;
+      overrides[k] = k === 'buttons' ? buttonsDiff(own.buttons, global.buttons) : own[k];
+    }
     if (Object.keys(overrides).length) entry.overrides = overrides;
     return entry;
   });
@@ -100,6 +116,15 @@ function serializeV4(raw) {
   if (!isDefaultStreaming) out.streaming = global.streaming;
   if (Object.keys(global.buttons).length) out.buttons = global.buttons;
   for (const k of HA_CARD_KEYS) if (raw[k] !== undefined) out[k] = clone(raw[k]);
+  return out;
+}
+
+function buttonsDiff(own, global) {
+  const out = {};
+  for (const id of new Set([...Object.keys(own), ...Object.keys(global)])) {
+    if (sameJson(own[id], global[id])) continue;
+    out[id] = own[id] ?? (id in DEFAULT_BUTTONS ? {} : null);
+  }
   return out;
 }
 
