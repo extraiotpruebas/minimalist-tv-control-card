@@ -186,7 +186,12 @@ function resolveButtons(raw, warnings) {
   return result;
 }
 
-function resolveHeader(raw, buttons) {
+function stateEntityId(value) {
+  const id = typeof value === 'string' ? value.trim() : '';
+  return /^[a-z0-9_]+\.[a-z0-9_]+$/.test(id) ? id : null;
+}
+
+function resolveHeader(raw, buttons, warnings) {
   const fromNew = raw.buttons && typeof raw.buttons === 'object' ? raw.buttons : {};
   const slots = [];
   for (const id of HEADER_BUTTONS) {
@@ -195,9 +200,17 @@ function resolveHeader(raw, buttons) {
     if (n === undefined || n === null) n = {};
     if (typeof n !== 'object') n = { action: n };
     const label = typeof n.label === 'string' && n.label.trim() ? n.label.trim() : null;
-    slots.push(id === 'top_left'
-      ? { id, icon: buttons.top_left.icon, action: buttons.top_left.action, color: normalizeColor(n.color), label }
-      : { id, icon: firstDefined(n.icon) ?? HEADER_EXTRA_ICON, action: parseAction(n.action), color: normalizeColor(n.color), label });
+    if (id !== 'top_left') {
+      slots.push({ id, icon: firstDefined(n.icon) ?? HEADER_EXTRA_ICON, action: parseAction(n.action), color: normalizeColor(n.color), label });
+      continue;
+    }
+    const stateEntity = stateEntityId(n.state_entity);
+    if (n.state_entity != null && n.state_entity !== '' && !stateEntity) warnings.push(`state_entity "${n.state_entity}" no es un entity_id válido y se ignoró.`);
+    const action = stateEntity && !('action' in n)
+      ? { type: 'service', service: 'homeassistant.toggle', data: { entity_id: stateEntity } }
+      : buttons.top_left.action;
+    const iconOff = stateEntity && typeof n.icon_off === 'string' && n.icon_off.trim() ? n.icon_off.trim() : null;
+    slots.push({ id, icon: buttons.top_left.icon, action, color: normalizeColor(n.color), label, ...(stateEntity ? { stateEntity, iconOff } : {}) });
   }
   return slots;
 }
@@ -217,7 +230,7 @@ function resolveSettings(raw, warnings) {
     defaultPad: resolveDefaultPad(raw),
     streaming: resolveStreaming(raw, warnings),
     buttons,
-    header: resolveHeader(raw, buttons),
+    header: resolveHeader(raw, buttons, warnings),
     palette: paletteRef(raw.palette),
   };
 }
@@ -271,7 +284,7 @@ function normalizeConfig(raw) {
     if (isObject(overrides.buttons) && isObject(raw.buttons)) merged.buttons = { ...raw.buttons, ...overrides.buttons };
     const settings = hasOverrides ? resolveSettings(merged, warnings) : globalSettings;
 
-    const topLeft = settings.buttons.top_left.action;
+    const topLeft = settings.header.find((b) => b.id === 'top_left')?.action;
     if (companion && topLeft && !(topLeft.type === 'key' && topLeft.key === 'exit')) {
       warnings.push(`"${name}": con Roku, el botón propio del encabezado se reemplaza por el selector TV | Roku; su acción configurada se ignora.`);
     }

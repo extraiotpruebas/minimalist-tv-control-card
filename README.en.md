@@ -151,6 +151,9 @@ buttons:
 
 ## Reference
 
+> Setting up a card from scratch? The [configuration guide](docs/GUIA-CONFIGURACION.md)
+> (Spanish) lists what each spot of the card accepts and what works on each brand.
+
 ### General options
 
 | Option | Default | Description |
@@ -209,14 +212,15 @@ actions.
 
 The `text` mode opens, in place of the touchpad, a panel with a text field and the
 **Send**, **Delete** and **Enter** buttons. You type in the field (with your phone's
-keyboard) and **Send** sends the whole text at once. With Roku active, the panel says
-that typing there is not available yet.
+keyboard) and **Send** sends the whole text at once. With Roku active there is also a
+**magnifier** (Search).
 
 - **LG**: uses `com.webos.service.ime/insertText`. It only types into the TV's own text
   fields (settings, system search). It does not work in apps such as YouTube or Netflix.
-- **Roku**: not supported yet. Home Assistant sends the Roku keys with no pause between
-  them and the Roku drops letters, and the space does not arrive (it comes out as `+`).
-  It will be solved in a future version.
+- **Roku**: **Send** uses `remote.send_command` with `Lit_<text>` and types wherever the
+  Roku cursor is, also in apps such as Netflix. **Delete** and **Enter** send the
+  `backspace` and `enter` keys. The **magnifier** uses `roku.search`: it opens the Roku
+  search with that text and accepts phrases with spaces.
 - **Samsung**: not supported.
 
 ### `custom_modes` and `default_pad`
@@ -308,6 +312,23 @@ buttons:
     label: PIN
     action: { type: sequence, steps: [digit_0, digit_2, digit_4], delay: 400 }
   top_3: { icon: mdi:lightbulb-group, action: script.luces_cine, color: "#ec4899" }
+```
+
+**Button with state (`top_left` only).** With `state_entity` the button shows the state of an
+entity that turns on and off (an automation, a switch, an `input_boolean`): **colored** when it
+is on, even if it is the only header button, and **grey** when it is off (with `icon_off`, if
+set). If the entity does not exist or is unavailable, the button is disabled. Without its own
+`action`, tapping it toggles the entity (`homeassistant.toggle`). The card redraws by itself
+when the entity changes, even if it is changed elsewhere. Without `label`, it uses the entity
+name.
+
+```yaml
+buttons:
+  top_left:
+    icon: mdi:bell-ring
+    icon_off: mdi:bell-off
+    state_entity: automation.aviso_timbre_cocina
+    label: Doorbell alert
 ```
 
 **With the TV off** the touchpad, the modes and the bottom row are locked.
@@ -529,7 +550,7 @@ it to the new format, open the visual editor and tap **Convertir a formato v4**
 Behavior changes:
 
 - The bottom **Exit** button now actually sends EXIT; the top one is `top_left`.
-- The `text` and `amplificador` modes are skipped (they will return in a future version).
+- The `amplificador` mode is skipped (it will return in a future version).
 - The `selected_sources` key is no longer used.
 
 The full list is in the [CHANGELOG](CHANGELOG.md).

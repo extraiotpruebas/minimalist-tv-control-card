@@ -256,6 +256,8 @@ test('text: texto, borrar y enter se analizan; lo vacío no', () => {
   assert.deepEqual(parseAction({ type: 'text', op: 'enter' }), { type: 'text', op: 'enter' });
   assert.equal(parseAction({ type: 'text', text: '' }), null);
   assert.equal(parseAction({ type: 'text', op: 'otra' }), null);
+  assert.deepEqual(parseAction({ type: 'text', op: 'search', text: 'la casa de papel' }), { type: 'text', op: 'search', text: 'la casa de papel' });
+  assert.equal(parseAction({ type: 'text', op: 'search', text: '' }), null, 'buscar sin texto no es una acción');
 });
 
 test('LG: toast y url llaman a webostv.command con el command y el payload exactos', async () => {
@@ -291,10 +293,24 @@ test('texto en LG: insertText sin reemplazar, deleteCharacters y sendEnterKey', 
   ]);
 });
 
-test('texto en Roku: todavía no está soportado y no manda nada', async () => {
+test('texto en Roku: Lit_ con el texto entero en una llamada, backspace, enter y roku.search', async () => {
   const hass = createFakeHass();
-  for (const action of [{ type: 'text', text: 'abc' }, { type: 'text', op: 'delete' }, { type: 'text', op: 'enter' }]) {
-    await assert.rejects(executeAction(hass, action, ROKU), UnsupportedActionError);
+  await executeAction(hass, { type: 'text', text: 'hola mundo' }, ROKU);
+  await executeAction(hass, { type: 'text', op: 'delete' }, ROKU);
+  await executeAction(hass, { type: 'text', op: 'enter' }, ROKU);
+  await executeAction(hass, { type: 'text', op: 'search', text: 'la casa de papel' }, ROKU);
+  assert.deepEqual(hass.calls, [
+    { domain: 'remote', service: 'send_command', data: { entity_id: 'remote.roku', command: 'Lit_hola mundo' } },
+    { domain: 'remote', service: 'send_command', data: { entity_id: 'remote.roku', command: 'backspace' } },
+    { domain: 'remote', service: 'send_command', data: { entity_id: 'remote.roku', command: 'enter' } },
+    { domain: 'roku', service: 'search', data: { entity_id: 'media_player.roku', keyword: 'la casa de papel' } },
+  ]);
+});
+
+test('buscar solo existe en Roku: LG y Samsung lo rechazan sin mandar nada', async () => {
+  const hass = createFakeHass();
+  for (const device of [LG_TV, SAMSUNG_TV]) {
+    await assert.rejects(executeAction(hass, { type: 'text', op: 'search', text: 'abc' }, device), UnsupportedActionError);
   }
   assert.deepEqual(hass.calls, []);
 });

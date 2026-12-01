@@ -42,6 +42,7 @@ async function executeAction(hass, action, device) {
     case 'text':
       if (resolved.op === 'delete') return platform.deleteText(hass, device);
       if (resolved.op === 'enter') return platform.sendEnter(hass, device);
+      if (resolved.op === 'search') return platform.searchText(hass, device, resolved.text);
       return platform.typeText(hass, device, resolved.text);
     case 'numpad':
       throw new Error('"numpad" es una acción de la tarjeta, no de la TV');

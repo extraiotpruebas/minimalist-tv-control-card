@@ -108,7 +108,49 @@ test('editor: ícono, etiqueta, color y acción de un botón del encabezado', ()
   const withPin = applyFormChange(filled, action, { type: 'sequence', delay: 400 });
   assert.equal(withPin.buttons.top_2.action.type, 'sequence');
   const topLeft = node(view({ ...V4, buttons: { top_left: { action: 'script.a' } } }), 'bt.top_left.i');
-  assert.deepEqual(topLeft.schema.map((f) => f.name), ['icon', 'label', 'color'], 'top_left también tiene etiqueta y color');
+  assert.deepEqual(topLeft.schema.map((f) => f.name), ['icon', 'label', 'color', 'state_entity', 'icon_off'], 'top_left también tiene etiqueta, color y estado; los extras no');
+});
+
+const DOOR = { ...V4, buttons: { top_left: { icon: 'mdi:bell-ring', icon_off: 'mdi:bell-off', state_entity: 'automation.timbre_sala', label: 'Aviso del timbre' } } };
+const st = (state, attributes = {}) => ({ 'automation.timbre_sala': { entity_id: 'automation.timbre_sala', state, attributes } });
+
+test('top_left con state_entity: sin acción propia, la acción es homeassistant.toggle de esa entidad', () => {
+  const [b] = header(DOOR);
+  assert.equal(b.stateEntity, 'automation.timbre_sala');
+  assert.equal(b.iconOff, 'mdi:bell-off');
+  assert.deepEqual(b.action, { type: 'service', service: 'homeassistant.toggle', data: { entity_id: 'automation.timbre_sala' } });
+  const own = header({ ...V4, buttons: { top_left: { ...DOOR.buttons.top_left, action: 'script.otro' } } })[0];
+  assert.equal(own.action.data.entity_id, 'script.otro', 'una acción propia se respeta');
+  const bad = normalizeConfig({ ...V4, buttons: { top_left: { state_entity: 'no es entidad' } } });
+  assert.equal(bad.tvs[0].settings.header[0].stateEntity, undefined);
+  assert.ok(bad.warnings.some((w) => w.includes('state_entity')), 'avisa si el entity_id no es válido');
+});
+
+test('top_left con state_entity: color si está on, gris con icon_off si está off, deshabilitado si no está disponible', () => {
+  const on = headerButtons(header(DOOR), { states: st('on') })[0];
+  assert.equal(on.state, 'on');
+  assert.equal(on.color, '#7c4dff', 'activo: toma su color aunque sea el único botón arriba');
+  assert.equal(on.icon, 'mdi:bell-ring');
+  assert.equal(on.title, 'Aviso del timbre: activo');
+  const off = headerButtons(header(DOOR), { states: st('off') })[0];
+  assert.deepEqual([off.state, off.color, off.icon], ['off', null, 'mdi:bell-off']);
+  const missing = headerButtons(header(DOOR), { states: {} })[0];
+  assert.deepEqual([missing.state, missing.color], ['unavailable', null]);
+  const own = headerButtons(header({ ...V4, buttons: { top_left: { ...DOOR.buttons.top_left, color: '#ec4899' } } }), { states: st('on') })[0];
+  assert.equal(own.color, '#ec4899', 'respeta el color propio');
+  const named = headerButtons(header({ ...V4, buttons: { top_left: { state_entity: 'automation.timbre_sala' } } }), { states: st('on', { friendly_name: 'Timbre sala' }) })[0];
+  assert.equal(named.label, 'Timbre sala', 'sin etiqueta usa el nombre de la entidad');
+  assert.ok(headerButtons(header(DOOR), { hidden: true, states: st('on') })[0].hidden, 'con Roku se oculta igual que antes');
+});
+
+test('top_left con state_entity: ida y vuelta por serializeV4 y el editor lo guarda', () => {
+  const out = serializeV4(DOOR);
+  assert.deepEqual(out.buttons.top_left, DOOR.buttons.top_left);
+  const form = node(view({ ...V4, buttons: { top_left: {} } }), 'bt.top_left.i');
+  const filled = applyFormChange({ ...V4, buttons: { top_left: {} } }, form, { ...form.data, state_entity: 'automation.timbre_sala' });
+  assert.deepEqual(filled.buttons.top_left, { state_entity: 'automation.timbre_sala' });
+  const action = node(view(filled), 'bt.top_left.a');
+  assert.match(JSON.stringify(action), /activar o desactivar la entidad/, 'la acción predeterminada lo dice');
 });
 
 test('editor por TV: un extra global se hereda, se puede personalizar o quitar solo en esa TV', () => {

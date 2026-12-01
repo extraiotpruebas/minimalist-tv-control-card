@@ -73,6 +73,18 @@ const PLATFORMS = {
     sendCode(hass, device, code) {
       return hass.callService('remote', 'send_command', { entity_id: device.remote, command: code });
     },
+    typeText(hass, device, text) {
+      return this.sendCode(hass, device, `Lit_${text}`);
+    },
+    deleteText(hass, device) {
+      return this.sendCode(hass, device, 'backspace');
+    },
+    sendEnter(hass, device) {
+      return this.sendCode(hass, device, 'enter');
+    },
+    searchText(hass, device, keyword) {
+      return hass.callService('roku', 'search', { entity_id: device.entity, keyword });
+    },
   },
 };
 
@@ -106,6 +118,9 @@ const PLATFORM_DEFAULTS = {
   },
   sendEnter() {
     return Promise.reject(new UnsupportedActionError(this.id, 'escribir texto'));
+  },
+  searchText() {
+    return Promise.reject(new UnsupportedActionError(this.id, 'buscar'));
   },
 };
 for (const platform of Object.values(PLATFORMS)) {

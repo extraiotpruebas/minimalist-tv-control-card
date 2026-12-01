@@ -65,7 +65,9 @@ function parseAction(raw) {
       }
       case 'text': {
         if (raw.op === 'delete' || raw.op === 'enter') return { type: 'text', op: raw.op };
-        return typeof raw.text === 'string' && raw.text !== '' ? { type: 'text', text: raw.text } : null;
+        if (typeof raw.text !== 'string' || raw.text === '') return null;
+        if (raw.op === 'search') return { type: 'text', op: 'search', text: raw.text };
+        return { type: 'text', text: raw.text };
       }
     }
     return null;

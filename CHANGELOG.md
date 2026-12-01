@@ -42,11 +42,17 @@ visual guarda el formato nuevo v4. Ver [docs/ARCHITECTURE.md](docs/ARCHITECTURE.
 - Vibración háptica doble, `exit_icon` ignorado, mapeo incorrecto de fuentes en
   Samsung, valor `'pendiente'` mandado a la TV y `console.log` de depuración.
 
+- **iOS / iPadOS: el brillo de color de la fuente se cortaba** al llegar a la fila de botones de
+  streaming. En iOS el brillo ya no usa `filter: blur()`: se dibuja con un degradado radial
+  (`@supports (-webkit-touch-callout: none)`, regla que solo cumple WebKit de iOS). Android y
+  Chrome de escritorio siguen igual.
+
 ### Agregado
 - **Modo `text`.** Un panel con un campo de texto y los botones Enviar, Borrar y Enter, en
   el lugar del touchpad. En LG solo escribe en los campos de texto de la propia TV, no en
-  apps como YouTube o Netflix. En Roku y Samsung todavía no está soportado: con el Roku
-  activo el panel lo avisa (HA manda las teclas del Roku sin pausa y se pierden letras).
+  apps como YouTube o Netflix. En Roku escribe donde esté el cursor, también en Netflix
+  (`Lit_<texto>` en una sola llamada, `backspace` y `enter`), y una lupa busca con
+  `roku.search`. En Samsung no está soportado.
 - **Acciones `toast` y `url` (solo LG).** `toast` muestra un mensaje en la pantalla de la
   TV y `url` abre una página en su navegador (la TV no abre `rtsp://`). Con ellas, un botón
   puede avisar y mostrar una cámara servida por go2rtc. Atajos `toast:Texto` y
@@ -98,6 +104,13 @@ visual guarda el formato nuevo v4. Ver [docs/ARCHITECTURE.md](docs/ARCHITECTURE.
   No aparecen hasta agregarlos con "+ Botón del encabezado" en el editor. Con más de un botón
   arriba, cada uno toma un color: el que elijas (`color`) o uno fijo por posición (violeta, ámbar
   y verde). Los tres aceptan `label` para el lector de pantalla y el tooltip. Con Roku se ocultan.
+- **Guía de configuración desde cero** (`docs/GUIA-CONFIGURACION.md`, enlazada desde el
+  README): qué acepta cada lugar de la tarjeta, qué funciona en cada marca y recetas.
+- **Botón con estado en `top_left`.** `state_entity` (una automatización, un interruptor…) pinta
+  el botón con su color si la entidad está activa y en gris si no (`icon_off` opcional); sin
+  acción propia, tocarlo la activa o desactiva con `homeassistant.toggle`. Pensado para el
+  aviso del timbre con la cámara en la TV. Campos "Entidad de estado" e "Ícono desactivado" en
+  el editor.
 - `card_id` opcional (se deriva de las entidades si falta).
 - 18 fuentes en el catálogo de streaming, con color de marca (`accent`).
 - Avisos en la consola del navegador cuando el YAML tiene claves que no se entienden.

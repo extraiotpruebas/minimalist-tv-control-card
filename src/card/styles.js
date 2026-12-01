@@ -1,3 +1,10 @@
+const IOS_GLOW_CSS = `
+.screen::before {
+  inset: calc(18% - 20px) calc(6% - 40px) calc(-16% - 55px); border-radius: 0; filter: none;
+  color: var(--tv-glow); background: radial-gradient(closest-side, currentColor 10%, transparent);
+  transition: opacity 0.8s ease, color 0.8s ease;
+}`;
+
 const CARD_CSS = `
 :host { display: block; }
 * { box-sizing: border-box; }
@@ -61,6 +68,8 @@ ha-card.card {
   transition: opacity 0.8s ease, background-color 0.8s ease;
 }
 .card:not([data-status="on"]) .screen::before { opacity: 0; }
+@supports (-webkit-touch-callout: none) {${'${IOS_GLOW_CSS}'}
+}
 .glass {
   position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 16px;
   min-height: 108px; padding: 18px 22px; border-radius: 20px; color: #f3f5f8; overflow: hidden;
@@ -138,6 +147,7 @@ ha-card.card {
 .text-input { width: 100%; height: 50px; padding: 0 14px; border-radius: 14px; border: 1px solid var(--tv-line); background: transparent; color: var(--tv-ink); font: inherit; font-size: 16px; user-select: text; -webkit-user-select: text; }
 .text-input:focus-visible { outline: 2px solid var(--tv-accent); outline-offset: 2px; }
 .text-actions { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 10px; }
+.text-actions[data-search="true"] { grid-template-columns: 1.6fr 1fr 1fr 1fr; gap: 8px; }
 .text-btn { height: 50px; font-weight: 500; color: var(--tv-ink); }
 .text-note { margin: 0; font-size: 12px; line-height: 1.35; color: var(--tv-ink-2); overflow: hidden; }
 .num { height: auto; min-height: 0; font-size: 22px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--tv-ink); }
@@ -373,10 +383,13 @@ ha-card.card {
   box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--fx) 55%, transparent), 0 0 16px -5px var(--fx);
 }
 .card[data-style] .round.fx:is(.pressed, :active) { transform: scale(0.95); }
+.card .round.state-off { color: var(--tv-ink-2); }
+.card .round.state-off ha-icon { opacity: 0.55; }
+.card .round.state-off:disabled { opacity: 0.45; }
 
 @media (prefers-reduced-motion: reduce) {
   .card, .card * { transition: none !important; animation: none !important; }
 }
 `;
 
-export { CARD_CSS };
+export { CARD_CSS, IOS_GLOW_CSS };

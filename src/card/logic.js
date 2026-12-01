@@ -228,19 +228,31 @@ function paletteTokens(palette) {
   return t;
 }
 
-function headerButtons(header, { hidden = false } = {}) {
+function entityOnOff(stateObj) {
+  if (!stateObj || stateObj.state === 'unavailable' || stateObj.state === 'unknown') return 'unavailable';
+  return stateObj.state === 'on' ? 'on' : 'off';
+}
+
+const STATE_WORDS = { on: 'activo', off: 'desactivado', unavailable: 'no disponible' };
+
+function headerButtons(header, { hidden = false, states = {} } = {}) {
   const plainExit = (b) => b.id === 'top_left' && b.action?.type === 'key' && b.action.key === 'exit';
   const visible = hidden ? [] : header.filter((b) => b.action && !plainExit(b));
   const colored = visible.length > 1;
   return header.map((b) => {
     const shown = visible.includes(b);
+    const ownColor = b.color ?? HEADER_COLORS[HEADER_BUTTONS.indexOf(b.id)];
+    const stateObj = b.stateEntity ? states?.[b.stateEntity] : null;
+    const label = b.label ?? stateObj?.attributes?.friendly_name ?? (b.action?.type === 'service' ? b.action.data?.entity_id : 'Acción');
+    const button = { id: b.id, hidden: !shown, icon: b.icon, label, title: label, color: shown && colored ? ownColor : null, state: null, action: b.action };
+    if (!b.stateEntity) return button;
+    const state = entityOnOff(stateObj);
     return {
-      id: b.id,
-      hidden: !shown,
-      icon: b.icon,
-      label: b.label ?? (b.action?.type === 'service' ? b.action.data?.entity_id : 'Acción'),
-      color: shown && colored ? (b.color ?? HEADER_COLORS[HEADER_BUTTONS.indexOf(b.id)]) : null,
-      action: b.action,
+      ...button,
+      state,
+      icon: state === 'on' ? b.icon : (b.iconOff ?? b.icon),
+      title: `${label}: ${STATE_WORDS[state]}`,
+      color: shown && state === 'on' ? ownColor : null,
     };
   });
 }

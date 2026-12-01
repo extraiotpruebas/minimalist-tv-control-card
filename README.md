@@ -152,6 +152,9 @@ buttons:
 
 ## Referencia
 
+> ¿Armas una tarjeta desde cero? La [Guía de configuración](docs/GUIA-CONFIGURACION.md) dice
+> qué acepta cada lugar de la tarjeta y qué funciona en cada marca.
+
 ### Opciones generales
 
 | Opción | Default | Descripción |
@@ -210,15 +213,16 @@ personalizado con acciones `input:`.
 
 El modo `text` abre, en el lugar del touchpad, un panel con un campo de texto y los
 botones **Enviar**, **Borrar** y **Enter**. Se escribe en el campo (con el teclado del
-celular) y **Enviar** manda todo el texto de una vez. Con el Roku activo, el panel avisa
-que escribir ahí todavía no está disponible.
+celular) y **Enviar** manda todo el texto de una vez. Con el Roku activo aparece además
+una **lupa** (Buscar).
 
 - **LG**: usa `com.webos.service.ime/insertText`. Solo escribe en los campos de texto de
   la propia TV (ajustes, buscador del sistema). No funciona en apps como YouTube o
   Netflix.
-- **Roku**: todavía no está soportado. Home Assistant manda las teclas del Roku sin
-  pausa entre una y otra y el Roku pierde letras, y el espacio no llega (sale como `+`).
-  Se resolverá en una versión futura.
+- **Roku**: **Enviar** usa `remote.send_command` con `Lit_<texto>` y escribe donde esté
+  el cursor del Roku, también en apps como Netflix. **Borrar** y **Enter** mandan las
+  teclas `backspace` y `enter`. La **lupa** usa `roku.search`: abre la búsqueda del Roku
+  con ese texto y acepta frases con espacios.
 - **Samsung**: no soportado.
 
 ### `custom_modes` y `default_pad`
@@ -310,6 +314,23 @@ buttons:
     label: PIN
     action: { type: sequence, steps: [digit_0, digit_2, digit_4], delay: 400 }
   top_3: { icon: mdi:lightbulb-group, action: script.luces_cine, color: "#ec4899" }
+```
+
+**Botón con estado (solo `top_left`).** Con `state_entity` el botón muestra el estado de una
+entidad que se enciende y apaga (una automatización, un interruptor, un `input_boolean`):
+**con color** si está activa, aunque sea el único botón arriba, y **gris** si está
+desactivada (con `icon_off`, si lo pones). Si la entidad no existe o no está disponible, el
+botón queda deshabilitado. Sin `action` propia, tocarlo la activa o desactiva
+(`homeassistant.toggle`). La tarjeta se redibuja sola cuando la entidad cambia, aunque la
+cambies desde otro lado. Sin `label`, usa el nombre de la entidad.
+
+```yaml
+buttons:
+  top_left:
+    icon: mdi:bell-ring
+    icon_off: mdi:bell-off
+    state_entity: automation.aviso_timbre_cocina
+    label: Aviso del timbre
 ```
 
 **Con la TV apagada** el touchpad, los modos y la fila de abajo quedan bloqueados.
@@ -532,7 +553,7 @@ formato v4**; el resultado se comporta igual.
 Cambios de comportamiento:
 
 - El botón **Salir** de abajo ahora sí manda EXIT; el de arriba es `top_left`.
-- Los modos `text` y `amplificador` se omiten (volverán en una versión futura).
+- El modo `amplificador` se omite (volverá en una versión futura).
 - La clave `selected_sources` ya no se usa.
 
 La lista completa está en el [CHANGELOG](CHANGELOG.md).

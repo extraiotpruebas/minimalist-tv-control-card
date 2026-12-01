@@ -1018,10 +1018,16 @@ function parseAction(raw) {
 					type: "text",
 					op: raw.op
 				};
-				return typeof raw.text === "string" && raw.text !== "" ? {
+				if (typeof raw.text !== "string" || raw.text === "") return null;
+				if (raw.op === "search") return {
+					type: "text",
+					op: "search",
+					text: raw.text
+				};
+				return {
 					type: "text",
 					text: raw.text
-				} : null;
+				};
 		}
 		return null;
 	}
@@ -1625,19 +1631,42 @@ function paletteTokens(palette) {
 	if (on) t["--tv-on"] = on;
 	return t;
 }
-function headerButtons(header, { hidden = false } = {}) {
+function entityOnOff(stateObj) {
+	if (!stateObj || stateObj.state === "unavailable" || stateObj.state === "unknown") return "unavailable";
+	return stateObj.state === "on" ? "on" : "off";
+}
+var STATE_WORDS = {
+	on: "activo",
+	off: "desactivado",
+	unavailable: "no disponible"
+};
+function headerButtons(header, { hidden = false, states = {} } = {}) {
 	const plainExit = (b) => b.id === "top_left" && b.action?.type === "key" && b.action.key === "exit";
 	const visible = hidden ? [] : header.filter((b) => b.action && !plainExit(b));
 	const colored = visible.length > 1;
 	return header.map((b) => {
 		const shown = visible.includes(b);
-		return {
+		const ownColor = b.color ?? HEADER_COLORS[HEADER_BUTTONS.indexOf(b.id)];
+		const stateObj = b.stateEntity ? states?.[b.stateEntity] : null;
+		const label = b.label ?? stateObj?.attributes?.friendly_name ?? (b.action?.type === "service" ? b.action.data?.entity_id : "Acción");
+		const button = {
 			id: b.id,
 			hidden: !shown,
 			icon: b.icon,
-			label: b.label ?? (b.action?.type === "service" ? b.action.data?.entity_id : "Acción"),
-			color: shown && colored ? b.color ?? HEADER_COLORS[HEADER_BUTTONS.indexOf(b.id)] : null,
+			label,
+			title: label,
+			color: shown && colored ? ownColor : null,
+			state: null,
 			action: b.action
+		};
+		if (!b.stateEntity) return button;
+		const state = entityOnOff(stateObj);
+		return {
+			...button,
+			state,
+			icon: state === "on" ? b.icon : b.iconOff ?? b.icon,
+			title: `${label}: ${STATE_WORDS[state]}`,
+			color: shown && state === "on" ? ownColor : null
 		};
 	});
 }
@@ -1705,6 +1734,8 @@ ha-card.card {
   transition: opacity 0.8s ease, background-color 0.8s ease;
 }
 .card:not([data-status="on"]) .screen::before { opacity: 0; }
+@supports (-webkit-touch-callout: none) {\${IOS_GLOW_CSS}
+}
 .glass {
   position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 16px;
   min-height: 108px; padding: 18px 22px; border-radius: 20px; color: #f3f5f8; overflow: hidden;
@@ -1782,6 +1813,7 @@ ha-card.card {
 .text-input { width: 100%; height: 50px; padding: 0 14px; border-radius: 14px; border: 1px solid var(--tv-line); background: transparent; color: var(--tv-ink); font: inherit; font-size: 16px; user-select: text; -webkit-user-select: text; }
 .text-input:focus-visible { outline: 2px solid var(--tv-accent); outline-offset: 2px; }
 .text-actions { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 10px; }
+.text-actions[data-search="true"] { grid-template-columns: 1.6fr 1fr 1fr 1fr; gap: 8px; }
 .text-btn { height: 50px; font-weight: 500; color: var(--tv-ink); }
 .text-note { margin: 0; font-size: 12px; line-height: 1.35; color: var(--tv-ink-2); overflow: hidden; }
 .num { height: auto; min-height: 0; font-size: 22px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--tv-ink); }
@@ -2017,6 +2049,9 @@ ha-card.card {
   box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--fx) 55%, transparent), 0 0 16px -5px var(--fx);
 }
 .card[data-style] .round.fx:is(.pressed, :active) { transform: scale(0.95); }
+.card .round.state-off { color: var(--tv-ink-2); }
+.card .round.state-off ha-icon { opacity: 0.55; }
+.card .round.state-off:disabled { opacity: 0.45; }
 
 @media (prefers-reduced-motion: reduce) {
   .card, .card * { transition: none !important; animation: none !important; }
@@ -2250,8 +2285,12 @@ function cardTemplate(v) {
         <button type="button" data-act="target" data-id="tv" aria-pressed=${String(!v.roku)}>TV</button>
         <button type="button" data-act="target" data-id="roku" aria-pressed=${String(v.roku)}>Roku</button>
       </div>
-      ${c(v.header, (b) => b.id, (b$3) => b`<button type="button" class="round ${e$1({ fx: !!b$3.color })}" data-act="header" data-id=${b$3.id}
-        ?hidden=${b$3.hidden} aria-label=${b$3.label} title=${b$3.label} aria-expanded=${b$3.expanded ?? A}
+      ${c(v.header, (b) => b.id, (b$3) => b`<button type="button" class="round ${e$1({
+		fx: !!b$3.color,
+		"state-off": !!b$3.state && b$3.state !== "on"
+	})}" data-act="header" data-id=${b$3.id}
+        ?hidden=${b$3.hidden} ?disabled=${b$3.state === "unavailable"} aria-label=${b$3.label} title=${b$3.title} aria-expanded=${b$3.expanded ?? A}
+        aria-pressed=${b$3.state ? String(b$3.state === "on") : A}
         style=${o({ "--fx": b$3.color ?? void 0 })}><ha-icon icon=${icon(b$3.icon)}></ha-icon></button>`)}
       <button type="button" class="round power" data-act="power" data-ref="power" aria-label="Encender o apagar"><ha-icon icon=${icon(v.powerIcon)}></ha-icon></button>
     </header>
@@ -2276,8 +2315,9 @@ function cardTemplate(v) {
     </section>
     <section class="textpad" data-ref="textpad" role="group" aria-label="Escribir texto">
       <input class="text-input" data-ref="textInput" type="text" placeholder="Escribe aquí" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send" aria-label="Texto para la TV">
-      <div class="text-actions">
+      <div class="text-actions" data-search=${String(v.textSearch)}>
         <button type="button" class="key text-btn" data-act="text_send">Enviar</button>
+        ${v.textSearch ? b`<button type="button" class="key text-btn" data-act="text_search" aria-label="Buscar en el Roku" title="Buscar en el Roku"><ha-icon icon="mdi:magnify"></ha-icon></button>` : A}
         <button type="button" class="key text-btn" data-act="text_delete" aria-label="Borrar un carácter"><ha-icon icon="mdi:backspace-outline"></ha-icon></button>
         <button type="button" class="key text-btn" data-act="text_enter" aria-label="Enter"><ha-icon icon="mdi:keyboard-return"></ha-icon></button>
       </div>
@@ -2616,7 +2656,11 @@ function resolveButtons(raw, warnings) {
 	}
 	return result;
 }
-function resolveHeader(raw, buttons) {
+function stateEntityId(value) {
+	const id = typeof value === "string" ? value.trim() : "";
+	return /^[a-z0-9_]+\.[a-z0-9_]+$/.test(id) ? id : null;
+}
+function resolveHeader(raw, buttons, warnings) {
 	const fromNew = raw.buttons && typeof raw.buttons === "object" ? raw.buttons : {};
 	const slots = [];
 	for (const id of HEADER_BUTTONS) {
@@ -2625,18 +2669,34 @@ function resolveHeader(raw, buttons) {
 		if (n === void 0 || n === null) n = {};
 		if (typeof n !== "object") n = { action: n };
 		const label = typeof n.label === "string" && n.label.trim() ? n.label.trim() : null;
-		slots.push(id === "top_left" ? {
+		if (id !== "top_left") {
+			slots.push({
+				id,
+				icon: firstDefined(n.icon) ?? "mdi:gesture-tap-button",
+				action: parseAction(n.action),
+				color: normalizeColor(n.color),
+				label
+			});
+			continue;
+		}
+		const stateEntity = stateEntityId(n.state_entity);
+		if (n.state_entity != null && n.state_entity !== "" && !stateEntity) warnings.push(`state_entity "${n.state_entity}" no es un entity_id válido y se ignoró.`);
+		const action = stateEntity && !("action" in n) ? {
+			type: "service",
+			service: "homeassistant.toggle",
+			data: { entity_id: stateEntity }
+		} : buttons.top_left.action;
+		const iconOff = stateEntity && typeof n.icon_off === "string" && n.icon_off.trim() ? n.icon_off.trim() : null;
+		slots.push({
 			id,
 			icon: buttons.top_left.icon,
-			action: buttons.top_left.action,
+			action,
 			color: normalizeColor(n.color),
-			label
-		} : {
-			id,
-			icon: firstDefined(n.icon) ?? "mdi:gesture-tap-button",
-			action: parseAction(n.action),
-			color: normalizeColor(n.color),
-			label
+			label,
+			...stateEntity ? {
+				stateEntity,
+				iconOff
+			} : {}
 		});
 	}
 	return slots;
@@ -2658,7 +2718,7 @@ function resolveSettings(raw, warnings) {
 		defaultPad: resolveDefaultPad(raw),
 		streaming: resolveStreaming(raw, warnings),
 		buttons,
-		header: resolveHeader(raw, buttons),
+		header: resolveHeader(raw, buttons, warnings),
 		palette: paletteRef(raw.palette)
 	};
 }
@@ -2727,7 +2787,7 @@ function normalizeConfig(raw) {
 			...overrides.buttons
 		};
 		const settings = hasOverrides ? resolveSettings(merged, warnings) : globalSettings;
-		const topLeft = settings.buttons.top_left.action;
+		const topLeft = settings.header.find((b) => b.id === "top_left")?.action;
 		if (companion && topLeft && !(topLeft.type === "key" && topLeft.key === "exit")) warnings.push(`"${name}": con Roku, el botón propio del encabezado se reemplaza por el selector TV | Roku; su acción configurada se ignora.`);
 		if (companion && settings.header.some((b) => b.id !== "top_left" && b.action)) warnings.push(`"${name}": con Roku, los botones extra del encabezado se ocultan.`);
 		return {
@@ -2841,6 +2901,21 @@ var PLATFORMS = {
 				entity_id: device.remote,
 				command: code
 			});
+		},
+		typeText(hass, device, text) {
+			return this.sendCode(hass, device, `Lit_${text}`);
+		},
+		deleteText(hass, device) {
+			return this.sendCode(hass, device, "backspace");
+		},
+		sendEnter(hass, device) {
+			return this.sendCode(hass, device, "enter");
+		},
+		searchText(hass, device, keyword) {
+			return hass.callService("roku", "search", {
+				entity_id: device.entity,
+				keyword
+			});
 		}
 	}
 };
@@ -2877,6 +2952,9 @@ var PLATFORM_DEFAULTS = {
 	},
 	sendEnter() {
 		return Promise.reject(new UnsupportedActionError(this.id, "escribir texto"));
+	},
+	searchText() {
+		return Promise.reject(new UnsupportedActionError(this.id, "buscar"));
 	}
 };
 for (const platform of Object.values(PLATFORMS)) Object.setPrototypeOf(platform, PLATFORM_DEFAULTS);
@@ -2915,6 +2993,7 @@ async function executeAction(hass, action, device) {
 		case "text":
 			if (resolved.op === "delete") return platform.deleteText(hass, device);
 			if (resolved.op === "enter") return platform.sendEnter(hass, device);
+			if (resolved.op === "search") return platform.searchText(hass, device, resolved.text);
 			return platform.typeText(hass, device, resolved.text);
 		case "numpad": throw new Error("\"numpad\" es una acción de la tarjeta, no de la TV");
 		default: throw new Error(`Tipo de acción desconocido: ${resolved.type}`);
@@ -3089,11 +3168,13 @@ var TvControlCard = class extends i$3 {
 	}
 	_watchedEntities() {
 		const tv = this._tv;
+		const stateEntity = tv.settings.header.find((b) => b.id === "top_left")?.stateEntity;
 		return [
 			tv.entity,
 			tv.companion?.entity,
 			this._youtubeEntity,
-			this._model.controlModeEntity
+			this._model.controlModeEntity,
+			stateEntity
 		].filter(Boolean);
 	}
 	get _youtubeEntity() {
@@ -3240,14 +3321,17 @@ var TvControlCard = class extends i$3 {
 			busy: !!busy,
 			numpad: this._ui.numpad,
 			text: this._ui.mode === "text",
-			textNote: this._textNote(),
+			...this._textPanel(),
 			multi: this._model.tvs.length > 1,
 			accent: now.accent,
 			locked,
 			name: tv.name,
 			hasCompanion: !!tv.companion,
 			pickerOpen: this._pickerOpen,
-			header: headerButtons(settings.header, { hidden: !!tv.companion }).map(({ action, ...b }) => ({
+			header: headerButtons(settings.header, {
+				hidden: !!tv.companion,
+				states: this._hass?.states
+			}).map(({ action, ...b }) => ({
 				...b,
 				expanded: expanded(action)
 			})),
@@ -3326,6 +3410,7 @@ var TvControlCard = class extends i$3 {
 			});
 			case "numpad_close": return this._toggleNumpad(false);
 			case "text_send": return this._textSend();
+			case "text_search": return this._textSend("search");
 			case "text_delete": return this._textRun({
 				type: "text",
 				op: "delete"
@@ -3435,14 +3520,23 @@ var TvControlCard = class extends i$3 {
 			entity: tv.entity
 		});
 	}
-	_textNote() {
+	_textPanel() {
 		const platform = this._route({
 			type: "text",
 			text: " "
 		}).platform;
-		if (platform === "lg") return "En la LG solo escribe en los campos de texto de la propia TV (ajustes, buscador del sistema). No funciona en apps como YouTube o Netflix.";
-		if (platform === "roku") return "Escribir en el Roku todavía no está disponible.";
-		return "Esta marca no soporta escribir texto desde la tarjeta.";
+		if (platform === "lg") return {
+			textSearch: false,
+			textNote: "En la LG solo escribe en los campos de texto de la propia TV (ajustes, buscador del sistema). No funciona en apps como YouTube o Netflix."
+		};
+		if (platform === "roku") return {
+			textSearch: true,
+			textNote: "Enviar escribe donde esté el cursor del Roku, también en apps como Netflix. La lupa abre la búsqueda del Roku con ese texto."
+		};
+		return {
+			textSearch: false,
+			textNote: "Esta marca no soporta escribir texto desde la tarjeta."
+		};
 	}
 	async _textRun(action) {
 		this._haptic();
@@ -3454,7 +3548,7 @@ var TvControlCard = class extends i$3 {
 			return false;
 		}
 	}
-	async _textSend() {
+	async _textSend(op) {
 		const input = this.renderRoot.querySelector("[data-ref=\"textInput\"]");
 		const text = input?.value ?? "";
 		if (text === "") {
@@ -3464,10 +3558,15 @@ var TvControlCard = class extends i$3 {
 		if (this._textBusy) return;
 		this._textBusy = true;
 		try {
-			if (await this._textRun({
+			const action = op === "search" ? {
+				type: "text",
+				op: "search",
+				text
+			} : {
 				type: "text",
 				text
-			})) input.value = "";
+			};
+			if (await this._textRun(action)) input.value = "";
 		} finally {
 			this._textBusy = false;
 		}
@@ -4713,6 +4812,8 @@ function serializeSettings(s) {
 			if (slot.icon !== "mdi:gesture-tap-button") entry.icon = slot.icon;
 			if (slot.action) entry.action = serializeAction(slot.action);
 		}
+		if (slot.stateEntity) entry.state_entity = slot.stateEntity;
+		if (slot.iconOff) entry.icon_off = slot.iconOff;
 		if (slot.label) entry.label = slot.label;
 		if (slot.color) entry.color = slot.color;
 		if (slot.id !== "top_left" || Object.keys(entry).length) buttons[slot.id] = entry;
@@ -5603,9 +5704,20 @@ function settingsNodes(config, base, kp, depth, ctx, override) {
 				kind: "note",
 				key: `${bKey}.n`,
 				depth,
-				text: "Si solo manda Salir se oculta (ya está abajo). Con Roku, su lugar lo ocupa el selector TV | Roku y los botones extra se ocultan. Con más de un botón arriba, cada uno toma un color."
+				text: "Si solo manda Salir se oculta (ya está abajo). Con Roku, su lugar lo ocupa el selector TV | Roku y los botones extra se ocultan. Con más de un botón arriba, cada uno toma un color. Con una entidad de estado (p. ej. una automatización), el botón tiene color si está activa y queda gris si está desactivada."
 			});
 			const isHeader = id === "top_left" || extra;
+			const stateFields = id === "top_left" ? [{
+				name: "state_entity",
+				label: "Entidad de estado",
+				helper: "Opcional. Una automatización, interruptor o input_boolean. Sin acción propia, el botón la activa o desactiva.",
+				selector: { entity: {} }
+			}, {
+				name: "icon_off",
+				label: "Ícono desactivado",
+				helper: "Opcional. Vacío = el mismo ícono, en gris.",
+				selector: { icon: {} }
+			}] : [];
 			bChildren.push({
 				kind: "form",
 				key: `${bKey}.i`,
@@ -5615,19 +5727,28 @@ function settingsNodes(config, base, kp, depth, ctx, override) {
 					"buttons",
 					id
 				],
-				schema: [{
-					name: "icon",
-					label: "Ícono",
-					selector: { icon: {} }
-				}, ...isHeader ? headerFields : []],
+				schema: [
+					{
+						name: "icon",
+						label: "Ícono",
+						selector: { icon: {} }
+					},
+					...isHeader ? headerFields : [],
+					...stateFields
+				],
 				data: {
 					icon: entry?.icon ?? "",
 					...isHeader ? {
 						label: entry?.label ?? "",
 						color: entry?.color ?? ""
+					} : {},
+					...stateFields.length ? {
+						state_entity: entry?.state_entity ?? "",
+						icon_off: entry?.icon_off ?? ""
 					} : {}
 				}
 			});
+			const defaultText = id === "top_left" && entry?.state_entity ? "activar o desactivar la entidad" : describeDefaultButton(id);
 			bChildren.push(...actionNodes(config, [
 				...base,
 				"buttons",
@@ -5635,11 +5756,11 @@ function settingsNodes(config, base, kp, depth, ctx, override) {
 				"action"
 			], `${bKey}.a`, depth, extra ? {} : {
 				allowDefault: true,
-				defaultLabel: `Predeterminada (${describeDefaultButton(id)})`
+				defaultLabel: `Predeterminada (${defaultText})`
 			}));
 			children.push(...fold(bHead, bChildren, { summary: describeAction(entry?.action, {
 				allowDefault: !extra,
-				defaultText: describeDefaultButton(id)
+				defaultText
 			}) }));
 		}
 		nodes.push(...fold(head, children, { summary: changed.length ? `${plural(changed.length, "personalizado", "personalizados")}: ${changed.join(", ")}` : "todos predeterminados" }));

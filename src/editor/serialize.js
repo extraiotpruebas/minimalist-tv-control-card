@@ -60,6 +60,8 @@ function serializeSettings(s) {
       if (slot.icon !== HEADER_EXTRA_ICON) entry.icon = slot.icon;
       if (slot.action) entry.action = serializeAction(slot.action);
     }
+    if (slot.stateEntity) entry.state_entity = slot.stateEntity;
+    if (slot.iconOff) entry.icon_off = slot.iconOff;
     if (slot.label) entry.label = slot.label;
     if (slot.color) entry.color = slot.color;
     if (slot.id !== 'top_left' || Object.keys(entry).length) buttons[slot.id] = entry;

@@ -54,8 +54,9 @@ function cardTemplate(v) {
         <button type="button" data-act="target" data-id="tv" aria-pressed=${String(!v.roku)}>TV</button>
         <button type="button" data-act="target" data-id="roku" aria-pressed=${String(v.roku)}>Roku</button>
       </div>
-      ${repeat(v.header, (b) => b.id, (b) => html`<button type="button" class="round ${classMap({ fx: !!b.color })}" data-act="header" data-id=${b.id}
-        ?hidden=${b.hidden} aria-label=${b.label} title=${b.label} aria-expanded=${b.expanded ?? nothing}
+      ${repeat(v.header, (b) => b.id, (b) => html`<button type="button" class="round ${classMap({ fx: !!b.color, 'state-off': !!b.state && b.state !== 'on' })}" data-act="header" data-id=${b.id}
+        ?hidden=${b.hidden} ?disabled=${b.state === 'unavailable'} aria-label=${b.label} title=${b.title} aria-expanded=${b.expanded ?? nothing}
+        aria-pressed=${b.state ? String(b.state === 'on') : nothing}
         style=${styleMap({ '--fx': b.color ?? undefined })}><ha-icon icon=${icon(b.icon)}></ha-icon></button>`)}
       <button type="button" class="round power" data-act="power" data-ref="power" aria-label="Encender o apagar"><ha-icon icon=${icon(v.powerIcon)}></ha-icon></button>
     </header>
@@ -79,8 +80,9 @@ function cardTemplate(v) {
     </section>
     <section class="textpad" data-ref="textpad" role="group" aria-label="Escribir texto">
       <input class="text-input" data-ref="textInput" type="text" placeholder="Escribe aquí" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send" aria-label="Texto para la TV">
-      <div class="text-actions">
+      <div class="text-actions" data-search=${String(v.textSearch)}>
         <button type="button" class="key text-btn" data-act="text_send">Enviar</button>
+        ${v.textSearch ? html`<button type="button" class="key text-btn" data-act="text_search" aria-label="Buscar en el Roku" title="Buscar en el Roku"><ha-icon icon="mdi:magnify"></ha-icon></button>` : nothing}
         <button type="button" class="key text-btn" data-act="text_delete" aria-label="Borrar un carácter"><ha-icon icon="mdi:backspace-outline"></ha-icon></button>
         <button type="button" class="key text-btn" data-act="text_enter" aria-label="Enter"><ha-icon icon="mdi:keyboard-return"></ha-icon></button>
       </div>

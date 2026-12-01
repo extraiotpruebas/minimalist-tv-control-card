@@ -257,15 +257,21 @@ function settingsNodes(config, base, kp, depth, ctx, override) {
         : { label: 'Restablecer', title: 'Volver al predeterminado', op: { op: 'delete', path: [...base, 'buttons', id] } };
       const bHead = { kind: 'heading', key: bKey, depth, level: 2, text: BUTTON_LABELS[id], actions: [remove] };
       const bChildren = [];
-      if (id === 'top_left') bChildren.push({ kind: 'note', key: `${bKey}.n`, depth, text: 'Si solo manda Salir se oculta (ya está abajo). Con Roku, su lugar lo ocupa el selector TV | Roku y los botones extra se ocultan. Con más de un botón arriba, cada uno toma un color.' });
+      if (id === 'top_left') bChildren.push({ kind: 'note', key: `${bKey}.n`, depth, text: 'Si solo manda Salir se oculta (ya está abajo). Con Roku, su lugar lo ocupa el selector TV | Roku y los botones extra se ocultan. Con más de un botón arriba, cada uno toma un color. Con una entidad de estado (p. ej. una automatización), el botón tiene color si está activa y queda gris si está desactivada.' });
       const isHeader = id === 'top_left' || extra;
+      const stateFields = id === 'top_left' ? [
+        { name: 'state_entity', label: 'Entidad de estado', helper: 'Opcional. Una automatización, interruptor o input_boolean. Sin acción propia, el botón la activa o desactiva.', selector: { entity: {} } },
+        { name: 'icon_off', label: 'Ícono desactivado', helper: 'Opcional. Vacío = el mismo ícono, en gris.', selector: { icon: {} } },
+      ] : [];
       bChildren.push({ kind: 'form', key: `${bKey}.i`, depth, path: [...base, 'buttons', id],
-        schema: [{ name: 'icon', label: 'Ícono', selector: { icon: {} } }, ...(isHeader ? headerFields : [])],
-        data: { icon: entry?.icon ?? '', ...(isHeader ? { label: entry?.label ?? '', color: entry?.color ?? '' } : {}) } });
+        schema: [{ name: 'icon', label: 'Ícono', selector: { icon: {} } }, ...(isHeader ? headerFields : []), ...stateFields],
+        data: { icon: entry?.icon ?? '', ...(isHeader ? { label: entry?.label ?? '', color: entry?.color ?? '' } : {}),
+          ...(stateFields.length ? { state_entity: entry?.state_entity ?? '', icon_off: entry?.icon_off ?? '' } : {}) } });
+      const defaultText = id === 'top_left' && entry?.state_entity ? 'activar o desactivar la entidad' : describeDefaultButton(id);
       bChildren.push(...actionNodes(config, [...base, 'buttons', id, 'action'], `${bKey}.a`, depth, extra
         ? {}
-        : { allowDefault: true, defaultLabel: `Predeterminada (${describeDefaultButton(id)})` }));
-      children.push(...fold(bHead, bChildren, { summary: describeAction(entry?.action, { allowDefault: !extra, defaultText: describeDefaultButton(id) }) }));
+        : { allowDefault: true, defaultLabel: `Predeterminada (${defaultText})` }));
+      children.push(...fold(bHead, bChildren, { summary: describeAction(entry?.action, { allowDefault: !extra, defaultText }) }));
     }
     nodes.push(...fold(head, children, { summary: changed.length ? `${plural(changed.length, 'personalizado', 'personalizados')}: ${changed.join(', ')}` : 'todos predeterminados' }));
 

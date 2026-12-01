@@ -161,7 +161,7 @@ Toda acción normalizada es un objeto con `type` (una "unión discriminada"):
 | `numpad` | — | Abre/cierra el teclado numérico | ninguno (lo maneja la tarjeta) |
 | `toast` | `message` | Mensaje en la pantalla de la TV | LG `webostv.command system.notifications/createToast`; Samsung y Roku: no soportado |
 | `url` | `url` (solo `http://` o `https://`) | Abre una página en el navegador de la TV | LG `webostv.command system.launcher/open` `{ target }`; Samsung y Roku: no soportado |
-| `text` | `text`, o `op: 'delete' \| 'enter'` | Lo usa el panel del modo `text`; también se puede escribir en el YAML. El editor no lo ofrece | LG `ime/insertText`, `ime/deleteCharacters`, `ime/sendEnterKey`; Roku y Samsung: no soportado (ver límites) |
+| `text` | `text`, o `op: 'delete' \| 'enter'`, o `op: 'search'` con `text` | Lo usa el panel del modo `text`; también se puede escribir en el YAML. El editor no lo ofrece | LG `ime/insertText`, `ime/deleteCharacters`, `ime/sendEnterKey`; Roku `remote.send_command` con `Lit_<texto>`, `backspace`, `enter`, y `roku.search` para `search` (solo Roku); Samsung: no soportado |
 
 `parseAction` también acepta los **strings** del formato viejo:
 
@@ -481,11 +481,16 @@ archivos sin nombrarlos; en un clon sin la carpeta simplemente no corren.
 
 ## 11. Límites conocidos
 
-- Escribir texto en el Roku no está soportado: el `remote.send_command` de HA para el Roku
-  ignora `delay_secs` (solo repite la lista de teclas) y el Roku pierde letras si llegan sin
-  pausa; además `rokuecp` codifica cada carácter con `quote_plus` y el espacio llega como
-  `+`. La salida sería una llamada por tecla con una pausa propia de la tarjeta, y
-  `roku.search` para buscar frases con espacios.
+- iOS / iPadOS (WebKit): el brillo de `.screen::before` con `filter: blur(30px)` se veía cortado al
+  llegar a la fila de streaming. En iOS se reemplaza por un degradado radial sin filtro
+  (`IOS_GLOW_CSS` en `src/card/styles.js`, dentro de `@supports (-webkit-touch-callout: none)`,
+  que solo cumple WebKit de iOS). Para verlo en Chrome: `dev/screenshots.html?set=glow&ios=1`.
+- Texto en el Roku: el `remote.send_command` de HA para el Roku ignora `delay_secs`, y
+  `rokuecp` convierte `Lit_<texto>` en un POST `keypress/Lit_<c>` por carácter, uno tras
+  otro y sin pausa, codificado con `quote_plus` (el espacio viaja como `+`). En la prueba
+  de 2026-12-01 no se perdió ninguna letra. Si un Roku llegara a perder letras, la salida
+  sería una llamada por tecla con una pausa propia de la tarjeta. Para frases, la lupa usa
+  `roku.search`, que no pasa por el teclado en pantalla.
 - La tarjeta no lee la respuesta de `webostv.command`, así que los endpoints `get…` no le
   sirven. En la HA de pruebas (2026.11) la acción sí devuelve la respuesta de la TV cuando
   se llama desde Herramientas para desarrolladores o con `response_variable` (por ejemplo,

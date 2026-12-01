@@ -37,8 +37,11 @@
 <body>
 <main id="stage"></main>
 <script type="module">
-  const ENTRY = new URLSearchParams(location.search).get('build') === 'dist' ? '../dist/minimalist-tv-control-card.js' : '../src/index.js';
+  const PARAMS = new URLSearchParams(location.search);
+  const ENTRY = PARAMS.get('build') === 'dist' ? '../dist/minimalist-tv-control-card.js' : '../src/index.js';
   await import(ENTRY);
+  const IOS = PARAMS.has('ios') ? new CSSStyleSheet() : null;
+  if (IOS) IOS.replaceSync((await import('../src/card/styles.js')).IOS_GLOW_CSS);
 
   const SOURCES = ['HDMI 1', 'HDMI 2', 'Netflix', 'YouTube', 'Spotify', 'Twitch', 'Roku OTT'];
   const st = (entity_id, state, attributes = {}) => ({ entity_id, state, attributes });
@@ -79,7 +82,19 @@
     top_3: { icon: 'mdi:lightbulb-group', action: 'script.luces_cine', label: 'Luces de cine' },
   };
   const HD = { ...BASE, tvs: [{ ...BASE.tvs[0], name: 'Terraza Mesas de Trabajo' }], buttons: { ...BASE.buttons, ...HD_BUTTONS } };
+  const DOOR_BTN = { icon: 'mdi:bell-ring', icon_off: 'mdi:bell-off', state_entity: 'automation.timbre', label: 'Aviso del timbre' };
+  STATES.doorOn = { ...STATES.on, 'automation.timbre': st('automation.timbre', 'on') };
+  STATES.doorOff = { ...STATES.on, 'automation.timbre': st('automation.timbre', 'off') };
+  const TXT = { ...BASE, modes: ['text', 'busqueda', 'audio'], tvs: [ROKU_TV] };
   const SETS = {
+    texto: [
+      { cls: 'dark', cards: ['relieve', 'halo', 'cristal'].map((style) => ({ label: `roku ${style}`, config: { ...TXT, style, theme: 'dark' }, states: 'roku', target: 'roku', mode: 'text' })) },
+      { cls: 'light', cards: [
+        { label: 'roku relieve', config: { ...TXT, theme: 'light' }, states: 'roku', target: 'roku', mode: 'text' },
+        { label: 'lg (sin lupa)', config: { ...TXT, theme: 'light' }, states: 'roku', target: 'tv', mode: 'text' },
+        { label: 'roku angosto 290', config: { ...TXT, style: 'halo', theme: 'light' }, states: 'roku', target: 'roku', mode: 'text', width: 290 },
+      ] },
+    ],
     encabezado: [
       { cls: 'light', cards: [
         { label: '3 botones, tablet', config: { ...HD, theme: 'light' }, states: 'on', width: 700 },
@@ -95,6 +110,23 @@
         { label: 'extremo 270', config: { ...HD, style: 'halo', theme: 'dark' }, states: 'on', width: 270 },
         { label: 'un solo botón', config: { ...HD, theme: 'dark', buttons: { top_left: HD_BUTTONS.top_left } }, states: 'on' },
         { label: 'roku', config: { ...HD, theme: 'dark', tvs: [{ ...ROKU_TV, name: 'Terraza Mesas de Trabajo' }] }, states: 'roku' },
+      ] },
+    ],
+    glow: [
+      { cls: 'dark', cards: ['relieve', 'halo', 'cristal'].map((style) => ({ label: style, config: { ...BASE, style, theme: 'dark' }, states: 'on' })) },
+      { cls: 'light', cards: ['relieve', 'halo', 'cristal'].map((style) => ({ label: style, config: { ...BASE, style, theme: 'light' }, states: 'on' })) },
+      { cls: 'light', cards: [{ label: 'tablet', config: { ...BASE, theme: 'light' }, states: 'on', width: 700 }] },
+    ],
+    estado: [
+      { cls: 'dark', cards: [
+        { label: 'activo, solo', config: { ...BASE, theme: 'dark', buttons: { top_left: DOOR_BTN } }, states: 'doorOn' },
+        { label: 'desactivado', config: { ...BASE, theme: 'dark', buttons: { top_left: DOOR_BTN } }, states: 'doorOff' },
+        { label: 'activo + extra', config: { ...BASE, style: 'halo', theme: 'dark', buttons: { top_left: DOOR_BTN, top_2: HD_BUTTONS.top_2 } }, states: 'doorOn' },
+      ] },
+      { cls: 'light', cards: [
+        { label: 'activo', config: { ...BASE, theme: 'light', buttons: { top_left: DOOR_BTN } }, states: 'doorOn' },
+        { label: 'desactivado', config: { ...BASE, style: 'cristal', theme: 'light', buttons: { top_left: DOOR_BTN, top_2: HD_BUTTONS.top_2 } }, states: 'doorOff' },
+        { label: 'no disponible', config: { ...BASE, style: 'halo', theme: 'light', buttons: { top_left: DOOR_BTN } }, states: 'on' },
       ] },
     ],
     youtube: [
@@ -138,6 +170,7 @@
       slot.append(card);
       rowEl.append(slot);
       card.setConfig(spec.config);
+      if (IOS) card.updateComplete.then(() => { card.shadowRoot.adoptedStyleSheets = [...card.shadowRoot.adoptedStyleSheets, IOS]; });
       card.hass = { states: STATES[spec.states], user: { id: 'demo' }, themes: { darkMode: true }, callService: async () => {} };
       pending.push({ card, spec });
     }
@@ -147,6 +180,7 @@
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   for (const { card, spec } of pending) {
     const q = (sel) => card.shadowRoot.querySelector(sel);
+    if (spec.target) { q(`[data-act="target"][data-id="${spec.target}"]`)?.click(); await card.updateComplete; }
     if (spec.mode) q(`[data-act="mode"][data-id="${spec.mode}"]`)?.click();
     if (spec.numpad) q('[data-act="bottom"][data-id="menu"]')?.click();
   }

@@ -568,14 +568,27 @@
   q3('[data-act="mode"][data-id="text"]').click(); await frame();
   check(q3('.card').dataset.text === 'true' && display('.textpad') === 'grid' && display('.pad') === 'none', 'el modo Texto abre su panel en el lugar del touchpad');
   check(Math.abs(q3('.textpad').offsetHeight - padH) <= 1, `el panel de texto ocupa lo mismo que el touchpad (${padH} → ${q3('.textpad').offsetHeight})`);
-  check(q3('.card').dataset.roku === 'true' && q3('.text-note').textContent.includes('todavía no está disponible'), 'con el modo Roku activo, la nota avisa que escribir en el Roku todavía no está disponible');
-  textInput.value = 'ab';
+  check(q3('.card').dataset.roku === 'true' && q3('.text-note').textContent.includes('cursor del Roku'), 'con el modo Roku activo, la nota explica cómo escribe el Roku');
+  check(!!q3('[data-act="text_search"]') && q3('.text-actions').dataset.search === 'true', 'con el Roku activo aparece el botón Buscar');
+  check(Math.abs(q3('.textpad').offsetHeight - padH) <= 1, `con el botón Buscar el panel sigue del tamaño del touchpad (${padH} → ${q3('.textpad').offsetHeight})`);
+  textInput.value = 'hola mundo';
   n = calls.length;
   q3('[data-act="text_send"]').click();
+  await sleep(40);
+  check(callsSince(n).join('|') === 'remote.send_command {"entity_id":"remote.roku","command":"Lit_hola mundo"}' && textInput.value === '',
+    `Enviar con el Roku manda Lit_ con el texto entero en una sola llamada y vacía el campo (${callsSince(n)})`);
+  n = calls.length;
   q3('[data-act="text_delete"]').click();
   q3('[data-act="text_enter"]').click();
   await sleep(40);
-  check(callsSince(n).length === 0 && textInput.value === 'ab', 'con el Roku activo, Enviar, Borrar y Enter no mandan nada y el texto se conserva');
+  check(callsSince(n).join('|') === 'remote.send_command {"entity_id":"remote.roku","command":"backspace"}|remote.send_command {"entity_id":"remote.roku","command":"enter"}',
+    `Borrar y Enter con el Roku usan backspace y enter (${callsSince(n)})`);
+  textInput.value = 'la casa de papel';
+  n = calls.length;
+  q3('[data-act="text_search"]').click();
+  await sleep(40);
+  check(callsSince(n).join('|') === 'roku.search {"entity_id":"media_player.roku","keyword":"la casa de papel"}' && textInput.value === '',
+    `Buscar con el Roku usa roku.search con el media_player y vacía el campo (${callsSince(n)})`);
   textInput.value = '';
   n = calls.length;
   q3('[data-act="text_send"]').click();
@@ -583,6 +596,7 @@
   check(callsSince(n).length === 0, 'enviar con el campo vacío no manda nada');
   q3('[data-act="target"][data-id="tv"]').click(); await frame();
   check(q3('.text-note').textContent.includes('LG'), 'con la TV activa, la nota avisa que en la LG solo sirven los campos nativos');
+  check(!q3('[data-act="text_search"]'), 'con la TV LG activa no hay botón Buscar');
   textInput.value = 'hola mundo';
   n = calls.length;
   q3('[data-act="text_send"]').click();
@@ -859,6 +873,32 @@
     const roku = await mk({ top_left: { action: 'script.a' }, top_2: { action: 'script.b' } }, { companion: { media_entity: 'media_player.roku' } });
     check(hq(roku, '.head [data-act="header"]').every((b) => b.hidden) && !roku.shadowRoot.querySelector('[data-ref="switch"]').hidden, 'con Roku se ocultan y queda TV | Roku');
     roku.remove();
+
+    out.push('', '— botón con estado (top_left) —');
+    const door = document.createElement('tv-control-card');
+    document.getElementById('cards').append(door);
+    door.setConfig({ card_id: 'selftest-door', tvs: [{ name: 'Cocina', entity: 'media_player.hd', platform: 'lg' }], modes: ['menu', 'busqueda', 'audio'],
+      buttons: { top_left: { icon: 'mdi:bell-ring', icon_off: 'mdi:bell-off', state_entity: 'automation.timbre', label: 'Aviso del timbre' } } });
+    const doorStates = (state) => ({ 'media_player.hd': S('media_player.hd', 'on', { source: 'HDMI 1' }), ...(state ? { 'automation.timbre': S('automation.timbre', state, {}) } : {}) });
+    door.hass = { states: doorStates('on'), user: { id: 'selftest' }, callService };
+    await door.updateComplete;
+    const db = () => door.shadowRoot.querySelector('[data-act="header"][data-id="top_left"]');
+    const dicon = () => db().querySelector('ha-icon').getAttribute('icon');
+    check(!db().hidden && db().classList.contains('fx') && db().style.getPropertyValue('--fx') === '#7c4dff' && db().getAttribute('aria-pressed') === 'true' && dicon() === 'mdi:bell-ring',
+      'activa: se ve, con su color aunque sea el único botón, aria-pressed=true y su ícono');
+    check(db().title === 'Aviso del timbre: activo', `el tooltip dice el estado (${db().title})`);
+    let dn = calls.length;
+    db().click();
+    await sleep(30);
+    check(callsSince(dn).join('|') === 'homeassistant.toggle {"entity_id":"automation.timbre"}', `un toque activa o desactiva la entidad (${callsSince(dn)})`);
+    door.hass = { states: doorStates('off'), user: { id: 'selftest' }, callService };
+    await door.updateComplete;
+    check(!db().classList.contains('fx') && db().classList.contains('state-off') && db().getAttribute('aria-pressed') === 'false' && dicon() === 'mdi:bell-off',
+      'al cambiar a off en HA se redibuja: gris, aria-pressed=false e icon_off');
+    door.hass = { states: doorStates(null), user: { id: 'selftest' }, callService };
+    await door.updateComplete;
+    check(db().disabled && db().title.endsWith('no disponible'), 'si la entidad no existe, el botón queda deshabilitado y lo dice');
+    door.remove();
   }
 
   out.push('', failures ? `✗ ${failures} fallaron` : '✓ todo bien');

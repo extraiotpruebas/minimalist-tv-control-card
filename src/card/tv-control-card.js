@@ -167,7 +167,8 @@ class TvControlCard extends LitElement {
 
   _watchedEntities() {
     const tv = this._tv;
-    return [tv.entity, tv.companion?.entity, this._youtubeEntity, this._model.controlModeEntity].filter(Boolean);
+    const stateEntity = tv.settings.header.find((b) => b.id === 'top_left')?.stateEntity;
+    return [tv.entity, tv.companion?.entity, this._youtubeEntity, this._model.controlModeEntity, stateEntity].filter(Boolean);
   }
 
   get _youtubeEntity() {
@@ -320,14 +321,14 @@ class TvControlCard extends LitElement {
       busy: !!busy,
       numpad: this._ui.numpad,
       text: this._ui.mode === 'text',
-      textNote: this._textNote(),
+      ...this._textPanel(),
       multi: this._model.tvs.length > 1,
       accent: now.accent,
       locked,
       name: tv.name,
       hasCompanion: !!tv.companion,
       pickerOpen: this._pickerOpen,
-      header: headerButtons(settings.header, { hidden: !!tv.companion }).map(({ action, ...b }) => ({ ...b, expanded: expanded(action) })),
+      header: headerButtons(settings.header, { hidden: !!tv.companion, states: this._hass?.states }).map(({ action, ...b }) => ({ ...b, expanded: expanded(action) })),
       powerIcon: buttons.power.icon,
       tvs: this._model.tvs.map((t, index) => ({
         index,
@@ -398,6 +399,7 @@ class TvControlCard extends LitElement {
       case 'numpad_ok':    return this._numpadKey({ type: 'key', key: 'enter' });
       case 'numpad_close': return this._toggleNumpad(false);
       case 'text_send':    return this._textSend();
+      case 'text_search':  return this._textSend('search');
       case 'text_delete':  return this._textRun({ type: 'text', op: 'delete' });
       case 'text_enter':   return this._textRun({ type: 'text', op: 'enter' });
       case 'text_close':   return this._toggleMode('text');
@@ -492,11 +494,11 @@ class TvControlCard extends LitElement {
     this._run(action, { platform: tv.platform, entity: tv.entity });
   }
 
-  _textNote() {
+  _textPanel() {
     const platform = this._route({ type: 'text', text: ' ' }).platform;
-    if (platform === 'lg') return 'En la LG solo escribe en los campos de texto de la propia TV (ajustes, buscador del sistema). No funciona en apps como YouTube o Netflix.';
-    if (platform === 'roku') return 'Escribir en el Roku todavía no está disponible.';
-    return 'Esta marca no soporta escribir texto desde la tarjeta.';
+    if (platform === 'lg') return { textSearch: false, textNote: 'En la LG solo escribe en los campos de texto de la propia TV (ajustes, buscador del sistema). No funciona en apps como YouTube o Netflix.' };
+    if (platform === 'roku') return { textSearch: true, textNote: 'Enviar escribe donde esté el cursor del Roku, también en apps como Netflix. La lupa abre la búsqueda del Roku con ese texto.' };
+    return { textSearch: false, textNote: 'Esta marca no soporta escribir texto desde la tarjeta.' };
   }
 
   async _textRun(action) {
@@ -510,7 +512,7 @@ class TvControlCard extends LitElement {
     }
   }
 
-  async _textSend() {
+  async _textSend(op) {
     const input = this.renderRoot.querySelector('[data-ref="textInput"]');
     const text = input?.value ?? '';
     if (text === '') {
@@ -520,7 +522,8 @@ class TvControlCard extends LitElement {
     if (this._textBusy) return;
     this._textBusy = true;
     try {
-      if (await this._textRun({ type: 'text', text })) input.value = '';
+      const action = op === 'search' ? { type: 'text', op: 'search', text } : { type: 'text', text };
+      if (await this._textRun(action)) input.value = '';
     } finally {
       this._textBusy = false;
     }
