@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import {
   normalizeConfig, buildEditorView, childrenByParent, applyFormChange, applyOp, serializeV4, actionToForm, formToAction,
-  setPath, deletePath, parseAction, mapPaletteRefs, BUILTIN_PALETTES,
+  setPath, deletePath, parseAction, mapPaletteRefs, BUILTIN_PALETTES, tvEntityList,
 } from '../src/index.js';
 
 const PRIVATE_DIR = new URL('./fixtures/private/', import.meta.url);
@@ -498,4 +498,98 @@ test('acción input: formulario ↔ YAML corto y conversión a v4', () => {
     tvs: [{ name: 'Sala', entity: 'media_player.sala', platform: 'samsung' }],
   });
   assert.equal(v4.custom_modes.custom1.up.action, 'input:hdmi2');
+});
+
+const REGISTRY = {
+  'media_player.samsung_oficina': { entity_id: 'media_player.samsung_oficina', platform: 'samsungtv_smart' },
+  'media_player.samsung_gym': { entity_id: 'media_player.samsung_gym', platform: 'samsungtv_smart' },
+  'media_player.lg_sala': { entity_id: 'media_player.lg_sala', platform: 'webostv' },
+  'media_player.roku_sala': { entity_id: 'media_player.roku_sala', platform: 'roku' },
+  'remote.roku_sala': { entity_id: 'remote.roku_sala', platform: 'roku' },
+  'media_player.bocina': { entity_id: 'media_player.bocina', platform: 'sonos' },
+  'media_player.samsung_oculta': { entity_id: 'media_player.samsung_oculta', platform: 'samsungtv_smart', hidden: true },
+  'media_player.samsung_oficial': { entity_id: 'media_player.samsung_oficial', platform: 'samsungtv' },
+};
+const SAMSUNG_CFG = { ...V4, tvs: [{ name: 'Oficina', entity: 'media_player.samsung_oficina', platform: 'samsung' }] };
+
+test('filtro de TVs: "Mostrar" arma el filtro por integración del selector de entidad', () => {
+  const filterOf = (cfg, ctx) => node(view(cfg, ctx), 'tv0.ent').schema[0].schema[1].selector.entity.filter;
+  assert.deepEqual(filterOf({ ...V4, tvs: [{ name: '', platform: 'lg' }] }, { entities: REGISTRY }), [
+    { domain: 'media_player', integration: 'webostv' },
+    { domain: 'media_player', integration: 'samsungtv_smart' },
+  ], 'TV nueva sin entidad → General: LG y Samsung; ni bocinas ni Rokus');
+  assert.deepEqual(filterOf(SAMSUNG_CFG, { entities: REGISTRY, tvFilters: new Map([[0, 'samsung']]) }), [{ domain: 'media_player', integration: 'samsungtv_smart' }]);
+  assert.deepEqual(filterOf(SAMSUNG_CFG, { entities: REGISTRY, tvFilters: new Map([[0, 'lg']]) }), [{ domain: 'media_player', integration: 'webostv' }]);
+  assert.deepEqual(filterOf(SAMSUNG_CFG, { entities: REGISTRY, tvFilters: new Map([[0, 'todos']]) }), { domain: 'media_player' });
+  const options = node(view(SAMSUNG_CFG, { entities: REGISTRY }), 'tv0.ent').schema[0].schema[0].selector.select.options.map((o) => o.value);
+  assert.deepEqual(options, ['general', 'samsung', 'lg', 'todos'], 'Roku no es opción de "Mostrar": su lista está en "+ Roku conectado"');
+});
+
+test('filtro de TVs: una TV ya configurada abre en su marca; algo desconocido abre sin filtro', () => {
+  assert.equal(node(view(SAMSUNG_CFG, { entities: REGISTRY }), 'tv0.ent').data.show, 'samsung');
+  const lg = { ...V4, tvs: [{ name: 'Sala', entity: 'media_player.lg_sala', platform: 'lg' }] };
+  assert.equal(node(view(lg, { entities: REGISTRY }), 'tv0.ent').data.show, 'lg');
+  const bocina = { ...V4, tvs: [{ name: 'X', entity: 'media_player.bocina', platform: 'lg' }] };
+  const nodes = view(bocina, { entities: REGISTRY });
+  assert.equal(node(nodes, 'tv0.ent').data.show, 'todos', 'así la entidad actual sigue visible en el selector');
+  assert.ok(node(nodes, 'tv0.ent.other'), 'avisa que no es una TV conocida');
+  assert.equal(node(view(V4), 'tv0.ent').data.show, 'general', 'sin registro de HA (pruebas, primer render): General');
+});
+
+test('filtro de TVs: "Mostrar" nunca llega al YAML; elegir entidad llena la Marca', () => {
+  const n = node(view(SAMSUNG_CFG, { entities: REGISTRY }), 'tv0.ent');
+  assert.deepEqual(applyFormChange(SAMSUNG_CFG, n, { ...n.data, show: 'lg' }, { entities: REGISTRY }), SAMSUNG_CFG, 'cambiar solo el filtro no toca la config');
+  const fresh = { ...V4, tvs: [{ name: 'Nueva', platform: 'lg' }] };
+  const n2 = node(view(fresh, { entities: REGISTRY }), 'tv0.ent');
+  const out = applyFormChange(fresh, n2, { show: 'samsung', entity: 'media_player.samsung_gym' }, { entities: REGISTRY });
+  assert.deepEqual(out.tvs[0], { name: 'Nueva', platform: 'samsung', entity: 'media_player.samsung_gym' });
+  assert.ok(!JSON.stringify(out).includes('show'));
+  const back = applyFormChange(out, node(view(out, { entities: REGISTRY }), 'tv0.ent'), { show: 'lg', entity: 'media_player.lg_sala' }, { entities: REGISTRY });
+  assert.equal(back.tvs[0].platform, 'lg');
+  const roku = applyFormChange(fresh, n2, { show: 'todos', entity: 'media_player.roku_sala' }, { entities: REGISTRY });
+  assert.equal(roku.tvs[0].platform, 'lg', 'un Roku no cambia la Marca (no es una marca de TV)');
+  const rokuView = view(roku, { entities: REGISTRY });
+  assert.ok(node(rokuView, 'tv0.ent.roku'), 'y aparece el aviso de usar "+ Roku conectado"');
+  assert.equal(node(rokuView, 'tv0.ent').data.show, 'todos', 'un Roku puesto como TV abre sin filtro para que se siga viendo');
+});
+
+test('filtro de TVs: el Roku conectado solo ofrece entidades de la integración roku', () => {
+  const cfg = { ...SAMSUNG_CFG, tvs: [{ ...SAMSUNG_CFG.tvs[0], companion: {} }] };
+  const grid = node(view(cfg, { entities: REGISTRY }), 'tv0.rk.f').schema[0].schema;
+  assert.deepEqual(grid.map((f) => f.selector.entity.filter), [
+    { domain: 'media_player', integration: 'roku' },
+    { domain: 'remote', integration: 'roku' },
+  ]);
+});
+
+test('filtro de TVs: "+ Agregar TV" sugiere la siguiente TV libre con su marca, nunca una bocina ni una oculta', () => {
+  const add = node(view(SAMSUNG_CFG, { entities: REGISTRY }), 'tvs.add').items[0].op;
+  assert.deepEqual(applyOp(SAMSUNG_CFG, add).tvs[1], { name: '', entity: 'media_player.lg_sala', platform: 'lg' });
+  const all = { ...V4, tvs: ['media_player.lg_sala', 'media_player.samsung_gym', 'media_player.samsung_oficina'].map((entity) => ({ name: '', entity, platform: 'lg' })) };
+  const none = node(view(all, { entities: REGISTRY }), 'tvs.add').items[0].op;
+  assert.equal(applyOp(all, none).tvs[3].entity, '', 'sin TVs libres no sugiere nada');
+});
+
+test('filtro de TVs: la estructura del acordeón sigue válida con los avisos nuevos', () => {
+  const cfg = { ...V4, tvs: [{ name: 'R', entity: 'media_player.roku_sala', platform: 'lg' }, { name: 'B', entity: 'media_player.bocina', platform: 'lg' }] };
+  assertFoldIntegrity(view(cfg, { entities: REGISTRY }), 'avisos');
+});
+
+test('filtro de TVs: una Samsung con la integración oficial avisa que hace falta SamsungTV Smart', () => {
+  const cfg = { ...V4, tvs: [{ name: 'Oficial', entity: 'media_player.samsung_oficial', platform: 'samsung' }] };
+  const nodes = view(cfg, { entities: REGISTRY });
+  assert.match(node(nodes, 'tv0.ent.unsupported').text, /SamsungTV Smart/);
+  assert.ok(!node(nodes, 'tv0.ent.other'), 'no se repite el aviso genérico');
+  assert.equal(node(nodes, 'tv0.ent').data.show, 'todos', 'abre sin filtro para que la entidad actual se vea');
+  const bocina = { ...V4, tvs: [{ name: 'B', entity: 'media_player.bocina', platform: 'lg' }] };
+  assert.ok(!node(view(bocina, { entities: REGISTRY }), 'tv0.ent.unsupported'), 'otras integraciones siguen con el aviso genérico');
+});
+
+test('filtro de TVs: tvEntityList detecta TVs reordenadas o borradas desde el YAML', () => {
+  const a = { tvs: [{ entity: 'media_player.a' }, { entity: 'media_player.b' }] };
+  assert.deepEqual(tvEntityList(a), ['media_player.a', 'media_player.b']);
+  assert.notDeepEqual(tvEntityList(a), tvEntityList({ tvs: [{ entity: 'media_player.b' }, { entity: 'media_player.a' }] }), 'reordenar cambia la lista');
+  assert.notDeepEqual(tvEntityList(a), tvEntityList({ tvs: [{ entity: 'media_player.a' }] }), 'borrar cambia la lista');
+  assert.deepEqual(tvEntityList({ ...a, style: 'halo' }), tvEntityList(a), 'otros cambios no la tocan');
+  assert.deepEqual(tvEntityList(null), []);
 });

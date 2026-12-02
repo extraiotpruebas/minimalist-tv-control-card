@@ -17,7 +17,7 @@ valida con la misma lógica de la tarjeta.
 | Marca | Integración en HA | Entidades que usa la tarjeta | `platform` |
 |---|---|---|---|
 | LG webOS | **LG webOS TV** (`webostv`) | `media_player.*` | `lg` |
-| Samsung | **SamsungTV Smart** (`samsungtv_smart`, HACS) | `media_player.*` | `samsung` |
+| Samsung | **SamsungTV Smart** (`samsungtv_smart`, HACS). La integración oficial `samsungtv` no sirve: la tarjeta no puede mandarle las teclas y el editor lo avisa | `media_player.*` | `samsung` |
 | Roku conectado a una TV | **Roku** (`roku`) | `media_player.*` **y** `remote.*` del Roku | va en `companion` de la TV |
 | YouTube en la pantalla (opcional) | **Extra IOT YouTube TV** (`extraiot_youtube_tv`) o YouTube on TV | `media_player.*` de YouTube | se detecta solo o con `youtube_entity` |
 
@@ -45,6 +45,13 @@ instalarla y reiniciar, hay que **agregarla** en Ajustes → Dispositivos y serv
        entity: media_player.tv_sala
        platform: lg
    ```
+
+   En el editor visual, el campo **Mostrar** de cada TV filtra el selector de entidad:
+   **General** (todas las TVs: LG y Samsung), **Samsung**, **LG**, o **Cualquier
+   media_player** si la TV no viene de esas integraciones. Al elegir la entidad, la
+   **Marca** (`platform`) se llena sola. "Mostrar" no se guarda en el YAML. Los Rokus no
+   aparecen aquí: se eligen en "+ Roku conectado", cuyos campos solo muestran entidades
+   de la integración Roku.
 
 2. **Más TVs.** Agrega más elementos a `tvs`. Al tocar el nombre se elige la TV, y la
    tarjeta recuerda la elección de cada usuario. Si hay **varias tarjetas con las mismas

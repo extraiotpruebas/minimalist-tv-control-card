@@ -61,4 +61,6 @@ function expandShortcuts(config) {
   return out;
 }
 
-export { clone, deletePath, expandShortcuts, fieldNames, getPath, isPlainObject, sameJson, setPath };
+const tvEntityList = (config) => (Array.isArray(config?.tvs) ? config.tvs.map((tv) => (isPlainObject(tv) ? tv.entity ?? null : null)) : []);
+
+export { clone, deletePath, expandShortcuts, fieldNames, getPath, isPlainObject, sameJson, setPath, tvEntityList };

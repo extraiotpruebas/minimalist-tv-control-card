@@ -2,8 +2,9 @@ import { formToAction } from './action-form.js';
 import { clone, deletePath, expandShortcuts, fieldNames, getPath, sameJson, setPath } from './paths.js';
 import { applyPaletteForm, removePalette } from './palettes.js';
 import { serializeV4 } from './serialize.js';
+import { TV_PLATFORM_IDS, platformOfEntity } from '../platforms.js';
 
-function applyFormChange(rawConfig, node, data) {
+function applyFormChange(rawConfig, node, data, ctx = {}) {
   let config = expandShortcuts(rawConfig);
   if (node.init && getPath(config, node.init.path) === undefined) config = setPath(config, node.init.path, clone(node.init.value));
 
@@ -13,6 +14,14 @@ function applyFormChange(rawConfig, node, data) {
     case 'modes': {
       const modes = ['m1', 'm2', 'm3'].map((k) => data[k] ?? node.data[k]).filter(Boolean);
       return setPath(config, [...node.path, 'modes'], modes);
+    }
+    case 'tv-entity': {
+      const entity = data.entity || undefined;
+      if (sameJson(entity ?? '', node.data.entity)) return config;
+      let out = setPath(config, [...node.path, 'entity'], entity);
+      const platform = platformOfEntity(ctx.entities, entity);
+      if (TV_PLATFORM_IDS.includes(platform)) out = setPath(out, [...node.path, 'platform'], platform);
+      return out;
     }
     case 'palette-ref':
     case 'palette-meta':

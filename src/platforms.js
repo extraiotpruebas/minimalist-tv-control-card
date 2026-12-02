@@ -131,4 +131,23 @@ function getPlatform(id) {
   return has(PLATFORMS, id) ? PLATFORMS[id] : null;
 }
 
-export { PLATFORMS, UnsupportedActionError, getPlatform };
+const TV_PLATFORM_IDS = ['lg', 'samsung'];
+
+function platformFromIntegration(integration) {
+  if (!integration) return null;
+  return Object.values(PLATFORMS).find((p) => p.integration === integration)?.id ?? null;
+}
+
+function platformOfEntity(entities, entityId) {
+  return platformFromIntegration(entities?.[entityId]?.platform);
+}
+
+function findTvEntities(entities, platforms = TV_PLATFORM_IDS) {
+  return Object.values(entities ?? {})
+    .filter((e) => typeof e?.entity_id === 'string' && e.entity_id.startsWith('media_player.') && !e.hidden)
+    .map((e) => ({ entity: e.entity_id, platform: platformFromIntegration(e.platform) }))
+    .filter((e) => platforms.includes(e.platform))
+    .sort((a, b) => a.entity.localeCompare(b.entity));
+}
+
+export { PLATFORMS, TV_PLATFORM_IDS, UnsupportedActionError, findTvEntities, getPlatform, platformFromIntegration, platformOfEntity };

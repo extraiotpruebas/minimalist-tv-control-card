@@ -85,11 +85,16 @@ customElements.define('ha-form', class extends HTMLElement {
       }
     } else if (sel.entity) {
       input = document.createElement('input');
-      const domains = [].concat(sel.entity.filter?.domain ?? []);
+      const filters = [].concat(sel.entity.filter ?? []);
+      const matches = (id) => !filters.length || filters.some((f) => {
+        const domains = [].concat(f.domain ?? []);
+        if (domains.length && !domains.includes(id.split('.')[0])) return false;
+        return !f.integration || this._hass?.entities?.[id]?.platform === f.integration;
+      });
       const list = document.createElement('datalist');
       list.id = `dl-${Math.random().toString(36).slice(2)}`;
       for (const id of Object.keys(this._hass?.states ?? {})) {
-        if (!domains.length || domains.includes(id.split('.')[0])) list.append(new Option(id, id));
+        if (matches(id)) list.append(new Option(id, id));
       }
       input.setAttribute('list', list.id);
       queueMicrotask(() => input.after(list));

@@ -1,6 +1,7 @@
 import { INPUTS } from '../actions/inputs.js';
 import { KEYS } from '../actions/keys.js';
 import { SOURCES } from '../config/catalogs.js';
+import { PLATFORMS, TV_PLATFORM_IDS, platformOfEntity } from '../platforms.js';
 
 const ACTION_UI_TYPES = {
   default: 'Predeterminada',
@@ -57,6 +58,31 @@ const THEME_OPTIONS = [
   { value: 'auto', label: 'Automático (sigue a HA)' },
 ];
 const TV_PLATFORM_OPTIONS = [{ value: 'lg', label: 'LG (webOS)' }, { value: 'samsung', label: 'Samsung' }];
+
+const DEVICE_FILTERS = {
+  general: { label: 'General (todas las TVs)', platforms: TV_PLATFORM_IDS },
+  samsung: { label: 'Samsung', platforms: ['samsung'] },
+  lg: { label: 'LG', platforms: ['lg'] },
+  todos: { label: 'Cualquier media_player (sin filtro)', platforms: null },
+};
+const DEVICE_FILTER_OPTIONS = Object.entries(DEVICE_FILTERS).map(([value, f]) => ({ value, label: f.label }));
+
+const UNSUPPORTED_TV_INTEGRATIONS = {
+  samsungtv: 'es una Samsung con la integración oficial de HA (samsungtv). La tarjeta manda las teclas con SamsungTV Smart (HACS): instálala para esta TV y elige su entidad.',
+};
+
+function entityFilterFor(key) {
+  const platforms = (DEVICE_FILTERS[key] ?? DEVICE_FILTERS.general).platforms;
+  if (!platforms) return { domain: 'media_player' };
+  return platforms.map((id) => ({ domain: 'media_player', integration: PLATFORMS[id].integration }));
+}
+
+function defaultDeviceFilter(entities, entity) {
+  if (!entity) return 'general';
+  const platform = platformOfEntity(entities, entity);
+  if (platform && Object.hasOwn(DEVICE_FILTERS, platform)) return platform;
+  return entities?.[entity] ? 'todos' : 'general';
+}
 const DIRECTION_LABELS = { up: 'Arriba', left: 'Izquierda', right: 'Derecha', down: 'Abajo' };
 const BUTTON_LABELS = {
   top_left: 'Botón del encabezado',
@@ -71,4 +97,4 @@ const BUTTON_LABELS = {
 };
 const DEFAULT_MODES = ['menu', 'busqueda', 'audio'];
 
-export { ACTION_UI_TYPES, ALL_ACTION_TYPES, BRANDS, BRAND_ACTION_TYPES, BUTTON_LABELS, DEFAULT_MODES, DIRECTION_LABELS, INPUT_OPTIONS, KEY_OPTIONS, LG_COMMANDS, SOURCE_OPTIONS, STEP_ACTION_TYPES, STYLE_OPTIONS, THEME_OPTIONS, TV_PLATFORM_OPTIONS };
+export { ACTION_UI_TYPES, ALL_ACTION_TYPES, BRANDS, BRAND_ACTION_TYPES, BUTTON_LABELS, DEFAULT_MODES, DEVICE_FILTERS, DEVICE_FILTER_OPTIONS, DIRECTION_LABELS, defaultDeviceFilter, entityFilterFor, INPUT_OPTIONS, KEY_OPTIONS, LG_COMMANDS, SOURCE_OPTIONS, STEP_ACTION_TYPES, STYLE_OPTIONS, THEME_OPTIONS, TV_PLATFORM_OPTIONS, UNSUPPORTED_TV_INTEGRATIONS };

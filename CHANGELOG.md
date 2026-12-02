@@ -48,6 +48,21 @@ visual guarda el formato nuevo v4. Ver [docs/ARCHITECTURE.md](docs/ARCHITECTURE.
   Chrome de escritorio siguen igual.
 
 ### Agregado
+- **Filtro de TVs por marca en el editor visual.** Cada TV tiene un campo **Mostrar**
+  junto a "Entidad de la TV": *General* lista solo las TVs (integraciones `webostv` y
+  `samsungtv_smart`), y *Samsung* o *LG* dejan solo esa marca. Bocinas, amplificadores,
+  Rokus y otros `media_player` ya no aparecen, salvo con *Cualquier media_player (sin
+  filtro)*. Una TV ya configurada abre en su marca. "Mostrar" es solo del editor y nunca
+  se escribe en el YAML; si las TVs se reordenan o se borran desde el YAML, vuelve a su
+  valor inicial.
+  - Al elegir la entidad, la **Marca** se llena sola según su integración (antes quedaba
+    en LG si no se cambiaba a mano).
+  - Avisos en el editor: un Roku puesto como TV (va en "+ Roku conectado"), una Samsung
+    con la integración oficial `samsungtv` (la tarjeta necesita SamsungTV Smart) y
+    cualquier otra entidad que no sea LG ni Samsung (puede no responder).
+  - Los campos del Roku conectado solo ofrecen entidades de la integración `roku`.
+  - "+ Agregar TV" y la tarjeta nueva (`getStubConfig`) sugieren la primera TV libre del
+    registro con su marca, en vez del primer `media_player` con LG fijo.
 - **Modo `text`.** Un panel con un campo de texto y los botones Enviar, Borrar y Enter, en
   el lugar del touchpad. En LG solo escribe en los campos de texto de la propia TV, no en
   apps como YouTube o Netflix. En Roku escribe donde esté el cursor, también en Netflix

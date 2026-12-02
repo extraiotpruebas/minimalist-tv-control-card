@@ -2,7 +2,7 @@ import { LitElement, html, nothing, unsafeCSS } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 import { normalizeConfig } from '../config/normalize.js';
 import { applyFormChange, applyOp } from './ops.js';
-import { sameJson } from './paths.js';
+import { sameJson, tvEntityList } from './paths.js';
 import { EDITOR_CSS } from './styles.js';
 import { buildEditorView, childrenByParent } from './view.js';
 
@@ -39,9 +39,11 @@ class TvControlCardEditor extends LitElement {
     this._expanded = new Set();
     this._open = new Map();
     this._schemas = new Map();
+    this._tvFilters = new Map();
   }
 
   setConfig(config) {
+    if (!sameJson(tvEntityList(config), tvEntityList(this._config))) this._tvFilters.clear();
     this._config = config;
   }
 
@@ -71,7 +73,9 @@ class TvControlCardEditor extends LitElement {
       error = err.message;
     }
     const mediaPlayers = Object.keys(this._hass?.states ?? {}).filter((id) => id.startsWith('media_player.'));
-    const nodes = buildEditorView(this._config, { model, error, expanded: this._expanded, mediaPlayers });
+    const nodes = buildEditorView(this._config, {
+      model, error, expanded: this._expanded, mediaPlayers, entities: this._hass?.entities, tvFilters: this._tvFilters,
+    });
     return html`<div class="ed">${this._renderChildren(childrenByParent(nodes), null)}</div>`;
   }
 
@@ -159,7 +163,8 @@ class TvControlCardEditor extends LitElement {
 
   _onFormChange(e, node) {
     e.stopPropagation();
-    const next = applyFormChange(this._config, node, e.detail.value);
+    if (node.codec === 'tv-entity' && e.detail.value.show !== node.data.show) this._tvFilters.set(node.index, e.detail.value.show);
+    const next = applyFormChange(this._config, node, e.detail.value, { entities: this._hass?.entities });
     if (node.open && !sameJson(next, this._config)) this._open.set(node.open, true);
     this._commit(next);
   }
@@ -172,6 +177,7 @@ class TvControlCardEditor extends LitElement {
       return;
     }
     if (op.collapse) this._expanded.delete(op.collapse);
+    if (['remove', 'move'].includes(op.op) && op.path?.length === 1 && op.path[0] === 'tvs') this._tvFilters.clear();
     this._commit(applyOp(this._config, op));
   }
 

@@ -6,7 +6,7 @@ import { cardTemplate } from './template.js';
 import { BOTTOM_BUTTONS, DIRECTIONS, MODE_ALIASES, SOURCES_BY_ID } from '../config/catalogs.js';
 import { normalizeConfig } from '../config/normalize.js';
 import { executeAction } from '../execute.js';
-import { UnsupportedActionError, getPlatform } from '../platforms.js';
+import { UnsupportedActionError, findTvEntities, getPlatform } from '../platforms.js';
 import { CARD_TAG, EDITOR_TAG } from '../tag.js';
 import { delay, has } from '../util.js';
 
@@ -127,10 +127,11 @@ class TvControlCard extends LitElement {
   }
 
   static getStubConfig(hass) {
-    const entity = Object.keys(hass?.states ?? {}).find((id) => id.startsWith('media_player.')) ?? 'media_player.tv';
+    const tv = findTvEntities(hass?.entities)[0];
+    const entity = tv?.entity ?? Object.keys(hass?.states ?? {}).find((id) => id.startsWith('media_player.')) ?? 'media_player.tv';
     return {
       card_id: 'mi_tv',
-      tvs: [{ name: 'Mi TV', entity, platform: 'lg' }],
+      tvs: [{ name: 'Mi TV', entity, platform: tv?.platform ?? 'lg' }],
       modes: ['menu', 'busqueda', 'audio'],
     };
   }

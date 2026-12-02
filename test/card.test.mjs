@@ -63,6 +63,19 @@ test('getStubConfig usa el primer media_player y produce una config válida', ()
   assert.deepEqual(model.tvs[0].settings.modes, ['menu', 'busqueda', 'audio']);
 });
 
+test('getStubConfig prefiere una TV del registro (LG/Samsung) y le pone su marca', () => {
+  const stub = TvControlCard.getStubConfig({
+    states: { 'media_player.bocina': st('off'), 'media_player.samsung': st('off') },
+    entities: {
+      'media_player.bocina': { entity_id: 'media_player.bocina', platform: 'sonos' },
+      'media_player.roku': { entity_id: 'media_player.roku', platform: 'roku' },
+      'media_player.samsung': { entity_id: 'media_player.samsung', platform: 'samsungtv_smart' },
+    },
+  });
+  assert.deepEqual(stub.tvs[0], { name: 'Mi TV', entity: 'media_player.samsung', platform: 'samsung' });
+  assert.deepEqual(normalizeConfig(stub).warnings, []);
+});
+
 const TV_WITH_ROKU = {
   platform: 'lg', entity: 'media_player.lg',
   companion: { platform: 'roku', entity: 'media_player.roku', remote: 'remote.roku' },

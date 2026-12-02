@@ -121,6 +121,14 @@
     pushHass();
   }
 
+  const ENTITIES = Object.fromEntries([
+    ['media_player.sala', 'webostv'],
+    ['media_player.recamara', 'samsungtv_smart'],
+    ['media_player.roku_sala', 'roku'],
+    ['remote.roku_sala', 'roku'],
+    ['media_player.bocina_terraza', 'sonos'],
+  ].map(([entity_id, platform]) => [entity_id, { entity_id, platform }]));
+
   function initStates() {
     states = {};
     const put = (id, state, attrs) => { states[id] = makeState(id, state, attrs); };
@@ -129,6 +137,7 @@
     put('media_player.roku_sala', 'on', { friendly_name: 'Roku Sala', source: 'Home', app_name: 'Home',
       source_list: ['Home', 'Netflix', 'YouTube', 'Disney Plus', 'Fubo: Watch Live TV & Sports'] });
     put('remote.roku_sala', 'on', {});
+    put('media_player.bocina_terraza', 'idle', { friendly_name: 'Bocina Terraza' });
     put('input_select.modo_tv', 'default', { options: ['default', 'menu', 'busqueda', 'audio', 'custom1'] });
     put('sensor.ruido', '0', {});
   }
@@ -171,7 +180,7 @@
 
   let cards = [];
   function pushHass() {
-    const hass = { states, user: { id: 'dev', name: 'Dev' }, language: 'es', themes: { darkMode: $('haDark').checked }, callService };
+    const hass = { states, entities: ENTITIES, user: { id: 'dev', name: 'Dev' }, language: 'es', themes: { darkMode: $('haDark').checked }, callService };
     for (const card of cards) card.hass = hass;
     editor.hass = hass;
     renderEntities();

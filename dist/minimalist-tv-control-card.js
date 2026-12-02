@@ -2961,6 +2961,20 @@ for (const platform of Object.values(PLATFORMS)) Object.setPrototypeOf(platform,
 function getPlatform(id) {
 	return has(PLATFORMS, id) ? PLATFORMS[id] : null;
 }
+var TV_PLATFORM_IDS = ["lg", "samsung"];
+function platformFromIntegration(integration) {
+	if (!integration) return null;
+	return Object.values(PLATFORMS).find((p) => p.integration === integration)?.id ?? null;
+}
+function platformOfEntity(entities, entityId) {
+	return platformFromIntegration(entities?.[entityId]?.platform);
+}
+function findTvEntities(entities, platforms = TV_PLATFORM_IDS) {
+	return Object.values(entities ?? {}).filter((e) => typeof e?.entity_id === "string" && e.entity_id.startsWith("media_player.") && !e.hidden).map((e) => ({
+		entity: e.entity_id,
+		platform: platformFromIntegration(e.platform)
+	})).filter((e) => platforms.includes(e.platform)).sort((a, b) => a.entity.localeCompare(b.entity));
+}
 // src/execute.js
 async function executeAction(hass, action, device) {
 	if (!hass || !action || !device) return;
@@ -3128,12 +3142,13 @@ var TvControlCard = class extends i$3 {
 		return document.createElement(EDITOR_TAG);
 	}
 	static getStubConfig(hass) {
+		const tv = findTvEntities(hass?.entities)[0];
 		return {
 			card_id: "mi_tv",
 			tvs: [{
 				name: "Mi TV",
-				entity: Object.keys(hass?.states ?? {}).find((id) => id.startsWith("media_player.")) ?? "media_player.tv",
-				platform: "lg"
+				entity: tv?.entity ?? Object.keys(hass?.states ?? {}).find((id) => id.startsWith("media_player.")) ?? "media_player.tv",
+				platform: tv?.platform ?? "lg"
 			}],
 			modes: [
 				"menu",
@@ -3938,6 +3953,43 @@ var TV_PLATFORM_OPTIONS = [{
 	value: "samsung",
 	label: "Samsung"
 }];
+var DEVICE_FILTERS = {
+	general: {
+		label: "General (todas las TVs)",
+		platforms: TV_PLATFORM_IDS
+	},
+	samsung: {
+		label: "Samsung",
+		platforms: ["samsung"]
+	},
+	lg: {
+		label: "LG",
+		platforms: ["lg"]
+	},
+	todos: {
+		label: "Cualquier media_player (sin filtro)",
+		platforms: null
+	}
+};
+var DEVICE_FILTER_OPTIONS = Object.entries(DEVICE_FILTERS).map(([value, f]) => ({
+	value,
+	label: f.label
+}));
+var UNSUPPORTED_TV_INTEGRATIONS = { samsungtv: "es una Samsung con la integración oficial de HA (samsungtv). La tarjeta manda las teclas con SamsungTV Smart (HACS): instálala para esta TV y elige su entidad." };
+function entityFilterFor(key) {
+	const platforms = (DEVICE_FILTERS[key] ?? DEVICE_FILTERS.general).platforms;
+	if (!platforms) return { domain: "media_player" };
+	return platforms.map((id) => ({
+		domain: "media_player",
+		integration: PLATFORMS[id].integration
+	}));
+}
+function defaultDeviceFilter(entities, entity) {
+	if (!entity) return "general";
+	const platform = platformOfEntity(entities, entity);
+	if (platform && Object.hasOwn(DEVICE_FILTERS, platform)) return platform;
+	return entities?.[entity] ? "todos" : "general";
+}
 var DIRECTION_LABELS = {
 	up: "Arriba",
 	left: "Izquierda",
@@ -4013,6 +4065,7 @@ function expandShortcuts(config) {
 	} : tv);
 	return out;
 }
+var tvEntityList = (config) => Array.isArray(config?.tvs) ? config.tvs.map((tv) => isPlainObject(tv) ? tv.entity ?? null : null) : [];
 // src/editor/action-form.js
 function actionToForm(raw) {
 	if (raw === void 0) return { type: "default" };
@@ -4890,7 +4943,7 @@ var HA_CARD_KEYS = [
 	"card_mod"
 ];
 // src/editor/ops.js
-function applyFormChange(rawConfig, node, data) {
+function applyFormChange(rawConfig, node, data, ctx = {}) {
 	let config = expandShortcuts(rawConfig);
 	if (node.init && getPath(config, node.init.path) === void 0) config = setPath(config, node.init.path, clone(node.init.value));
 	switch (node.codec) {
@@ -4902,6 +4955,14 @@ function applyFormChange(rawConfig, node, data) {
 				"m3"
 			].map((k) => data[k] ?? node.data[k]).filter(Boolean);
 			return setPath(config, [...node.path, "modes"], modes);
+		}
+		case "tv-entity": {
+			const entity = data.entity || void 0;
+			if (sameJson(entity ?? "", node.data.entity)) return config;
+			let out = setPath(config, [...node.path, "entity"], entity);
+			const platform = platformOfEntity(ctx.entities, entity);
+			if (TV_PLATFORM_IDS.includes(platform)) out = setPath(out, [...node.path, "platform"], platform);
+			return out;
 		}
 		case "palette-ref":
 		case "palette-meta":
@@ -5987,22 +6048,71 @@ function buildEditorView(rawConfig, ctx = {}) {
 				}, {
 					name: "platform",
 					label: "Marca",
+					helper: "Se llena sola al elegir la entidad.",
 					selector: { select: {
 						mode: "dropdown",
 						options: TV_PLATFORM_OPTIONS
 					} }
 				}]
-			}, {
-				name: "entity",
-				label: "Entidad de la TV",
-				required: true,
-				selector: { entity: { filter: { domain: "media_player" } } }
 			}],
 			data: {
 				name: t.name ?? "",
-				entity: t.entity ?? "",
 				platform: t.platform ?? normalizePlatform(t.type)
 			}
+		});
+		const show = ctx.tvFilters?.get(i) ?? defaultDeviceFilter(ctx.entities, t.entity);
+		children.push({
+			kind: "form",
+			key: `${kp}ent`,
+			depth: 1,
+			path: ["tvs", i],
+			codec: "tv-entity",
+			index: i,
+			schema: [{
+				name: "",
+				type: "grid",
+				schema: [{
+					name: "show",
+					label: "Mostrar",
+					selector: { select: {
+						mode: "dropdown",
+						options: DEVICE_FILTER_OPTIONS
+					} }
+				}, {
+					name: "entity",
+					label: "Entidad de la TV",
+					required: true,
+					selector: { entity: { filter: entityFilterFor(show) } }
+				}]
+			}],
+			data: {
+				show,
+				entity: t.entity ?? ""
+			}
+		});
+		const entityPlatform = platformOfEntity(ctx.entities, t.entity);
+		const integration = ctx.entities?.[t.entity]?.platform;
+		const unsupported = integration && Object.hasOwn(UNSUPPORTED_TV_INTEGRATIONS, integration) ? UNSUPPORTED_TV_INTEGRATIONS[integration] : null;
+		if (unsupported) children.push({
+			kind: "alert",
+			key: `${kp}ent.unsupported`,
+			depth: 1,
+			level: "warning",
+			text: `${t.entity} ${unsupported}`
+		});
+		else if (entityPlatform === "roku") children.push({
+			kind: "alert",
+			key: `${kp}ent.roku`,
+			depth: 1,
+			level: "warning",
+			text: `${t.entity} es un Roku. En esta tarjeta el Roku no va como TV: elige la TV donde está conectado y agrégalo con "+ Roku conectado".`
+		});
+		else if (t.entity && ctx.entities?.[t.entity] && !entityPlatform) children.push({
+			kind: "alert",
+			key: `${kp}ent.other`,
+			depth: 1,
+			level: "info",
+			text: `${t.entity} no es de LG webOS ni de SamsungTV Smart: puede que no responda a los botones de la tarjeta.`
 		});
 		children.push(...assignmentNodes(config, [
 			"tvs",
@@ -6090,11 +6200,17 @@ function buildEditorView(rawConfig, ctx = {}) {
 					schema: [{
 						name: "media_entity",
 						label: "media_player del Roku",
-						selector: { entity: { filter: { domain: "media_player" } } }
+						selector: { entity: { filter: {
+							domain: "media_player",
+							integration: PLATFORMS.roku.integration
+						} } }
 					}, {
 						name: "remote_entity",
 						label: "remote del Roku",
-						selector: { entity: { filter: { domain: "remote" } } }
+						selector: { entity: { filter: {
+							domain: "remote",
+							integration: PLATFORMS.roku.integration
+						} } }
 					}]
 				}],
 				data: {
@@ -6194,7 +6310,13 @@ function buildEditorView(rawConfig, ctx = {}) {
 		}));
 	});
 	const used = new Set(tvs.map((tv) => tv?.entity));
-	const suggestion = (ctx.mediaPlayers ?? []).find((id) => !used.has(id)) ?? "";
+	const suggestion = ctx.entities ? findTvEntities(ctx.entities).find((c) => !used.has(c.entity)) ?? {
+		entity: "",
+		platform: "lg"
+	} : {
+		entity: (ctx.mediaPlayers ?? []).find((id) => !used.has(id)) ?? "",
+		platform: "lg"
+	};
 	tvNodes.push({
 		kind: "buttons",
 		key: "tvs.add",
@@ -6206,8 +6328,8 @@ function buildEditorView(rawConfig, ctx = {}) {
 				path: ["tvs"],
 				value: {
 					name: "",
-					entity: suggestion,
-					platform: "lg"
+					entity: suggestion.entity,
+					platform: suggestion.platform
 				},
 				open: `tv${tvs.length}.h`
 			}
@@ -6252,8 +6374,10 @@ var TvControlCardEditor = class extends i$3 {
 		this._expanded = /* @__PURE__ */ new Set();
 		this._open = /* @__PURE__ */ new Map();
 		this._schemas = /* @__PURE__ */ new Map();
+		this._tvFilters = /* @__PURE__ */ new Map();
 	}
 	setConfig(config) {
+		if (!sameJson(tvEntityList(config), tvEntityList(this._config))) this._tvFilters.clear();
 		this._config = config;
 	}
 	set hass(hass) {
@@ -6285,7 +6409,9 @@ var TvControlCardEditor = class extends i$3 {
 			model,
 			error,
 			expanded: this._expanded,
-			mediaPlayers
+			mediaPlayers,
+			entities: this._hass?.entities,
+			tvFilters: this._tvFilters
 		});
 		return b`<div class="ed">${this._renderChildren(childrenByParent(nodes), null)}</div>`;
 	}
@@ -6362,7 +6488,8 @@ var TvControlCardEditor = class extends i$3 {
 	}
 	_onFormChange(e, node) {
 		e.stopPropagation();
-		const next = applyFormChange(this._config, node, e.detail.value);
+		if (node.codec === "tv-entity" && e.detail.value.show !== node.data.show) this._tvFilters.set(node.index, e.detail.value.show);
+		const next = applyFormChange(this._config, node, e.detail.value, { entities: this._hass?.entities });
 		if (node.open && !sameJson(next, this._config)) this._open.set(node.open, true);
 		this._commit(next);
 	}
@@ -6374,6 +6501,7 @@ var TvControlCardEditor = class extends i$3 {
 			return;
 		}
 		if (op.collapse) this._expanded.delete(op.collapse);
+		if (["remove", "move"].includes(op.op) && op.path?.length === 1 && op.path[0] === "tvs") this._tvFilters.clear();
 		this._commit(applyOp(this._config, op));
 	}
 	_commit(next) {
@@ -6405,4 +6533,4 @@ if (inBrowser && !customElements.get(CARD_TAG)) {
 	});
 	console.info(`%c TV-CONTROL-CARD %c ${CARD_VERSION} `, "background:#0a84ff;color:#fff;border-radius:3px 0 0 3px", "background:#333;color:#fff;border-radius:0 3px 3px 0");
 }
-export { BUILTIN_PALETTES, CARD_VERSION, CODE_TO_KEY, DEFAULT_BUTTONS, FIXED_MODES, HOLDABLE_KEYS, KEYS, PALETTE_FIELDS, PLATFORMS, SOURCES, STYLES, StateWaiters, TV_ONLY_KEYS, TvControlCard, UnsupportedActionError, actionToForm, applyFormChange, applyOp, buildEditorView, childrenByParent, contrastRatio, deletePath, describeNow, executeAction, findYoutubeEntity, formToAction, formatTime, getPath, getPlatform, headerButtons, isHoldable, mapPaletteRefs, normalizeConfig, normalizeHex, nowPlaying, paletteRef, paletteTokens, parseAction, playbackPosition, removePalette, renamePalette, renameRef, resolveForPlatform, resolvePalette, resolveSourceName, routeAction, serializeV4, setPath, sourceMatches, stripSsap, tvStatus };
+export { BUILTIN_PALETTES, CARD_VERSION, CODE_TO_KEY, DEFAULT_BUTTONS, FIXED_MODES, HOLDABLE_KEYS, KEYS, PALETTE_FIELDS, PLATFORMS, SOURCES, STYLES, StateWaiters, TV_ONLY_KEYS, TV_PLATFORM_IDS, TvControlCard, UnsupportedActionError, actionToForm, applyFormChange, applyOp, buildEditorView, childrenByParent, contrastRatio, deletePath, describeNow, executeAction, findTvEntities, findYoutubeEntity, formToAction, formatTime, getPath, getPlatform, headerButtons, isHoldable, mapPaletteRefs, normalizeConfig, normalizeHex, nowPlaying, paletteRef, paletteTokens, parseAction, platformFromIntegration, platformOfEntity, playbackPosition, removePalette, renamePalette, renameRef, resolveForPlatform, resolvePalette, resolveSourceName, routeAction, serializeV4, setPath, sourceMatches, stripSsap, tvEntityList, tvStatus };

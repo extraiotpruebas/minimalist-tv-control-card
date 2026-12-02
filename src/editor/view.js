@@ -3,7 +3,8 @@ import { parseAction } from '../actions/parse.js';
 import { CUSTOM_MODE_IDS, DEFAULT_BUTTONS, DEFAULT_PAD, DEFAULT_STREAMING, DIRECTIONS, FIXED_MODES, HEADER_BUTTONS } from '../config/catalogs.js';
 import { normalizePlatform } from '../config/normalize.js';
 import { actionSchema, actionToForm } from './action-form.js';
-import { ACTION_UI_TYPES, ALL_ACTION_TYPES, BRANDS, BRAND_ACTION_TYPES, BUTTON_LABELS, DEFAULT_MODES, DIRECTION_LABELS, SOURCE_OPTIONS, STEP_ACTION_TYPES, STYLE_OPTIONS, THEME_OPTIONS, TV_PLATFORM_OPTIONS } from './catalogs.js';
+import { ACTION_UI_TYPES, ALL_ACTION_TYPES, BRANDS, BRAND_ACTION_TYPES, BUTTON_LABELS, DEFAULT_MODES, DEVICE_FILTER_OPTIONS, DIRECTION_LABELS, SOURCE_OPTIONS, STEP_ACTION_TYPES, STYLE_OPTIONS, THEME_OPTIONS, TV_PLATFORM_OPTIONS, UNSUPPORTED_TV_INTEGRATIONS, defaultDeviceFilter, entityFilterFor } from './catalogs.js';
+import { PLATFORMS, findTvEntities, platformOfEntity } from '../platforms.js';
 import { fold } from './fold.js';
 import { assignmentNodes, paletteSection } from './palettes.js';
 import { clone, expandShortcuts, getPath, isPlainObject } from './paths.js';
@@ -345,11 +346,29 @@ function buildEditorView(rawConfig, ctx = {}) {
       schema: [
         { name: '', type: 'grid', schema: [
           { name: 'name', label: 'Nombre', selector: { text: {} } },
-          { name: 'platform', label: 'Marca', selector: { select: { mode: 'dropdown', options: TV_PLATFORM_OPTIONS } } },
+          { name: 'platform', label: 'Marca', helper: 'Se llena sola al elegir la entidad.', selector: { select: { mode: 'dropdown', options: TV_PLATFORM_OPTIONS } } },
         ] },
-        { name: 'entity', label: 'Entidad de la TV', required: true, selector: { entity: { filter: { domain: 'media_player' } } } },
       ],
-      data: { name: t.name ?? '', entity: t.entity ?? '', platform: t.platform ?? normalizePlatform(t.type) } });
+      data: { name: t.name ?? '', platform: t.platform ?? normalizePlatform(t.type) } });
+    const show = ctx.tvFilters?.get(i) ?? defaultDeviceFilter(ctx.entities, t.entity);
+    children.push({ kind: 'form', key: `${kp}ent`, depth: 1, path: ['tvs', i], codec: 'tv-entity', index: i,
+      schema: [{ name: '', type: 'grid', schema: [
+        { name: 'show', label: 'Mostrar', selector: { select: { mode: 'dropdown', options: DEVICE_FILTER_OPTIONS } } },
+        { name: 'entity', label: 'Entidad de la TV', required: true, selector: { entity: { filter: entityFilterFor(show) } } },
+      ] }],
+      data: { show, entity: t.entity ?? '' } });
+    const entityPlatform = platformOfEntity(ctx.entities, t.entity);
+    const integration = ctx.entities?.[t.entity]?.platform;
+    const unsupported = integration && Object.hasOwn(UNSUPPORTED_TV_INTEGRATIONS, integration) ? UNSUPPORTED_TV_INTEGRATIONS[integration] : null;
+    if (unsupported) {
+      children.push({ kind: 'alert', key: `${kp}ent.unsupported`, depth: 1, level: 'warning', text: `${t.entity} ${unsupported}` });
+    } else if (entityPlatform === 'roku') {
+      children.push({ kind: 'alert', key: `${kp}ent.roku`, depth: 1, level: 'warning',
+        text: `${t.entity} es un Roku. En esta tarjeta el Roku no va como TV: elige la TV donde está conectado y agrégalo con "+ Roku conectado".` });
+    } else if (t.entity && ctx.entities?.[t.entity] && !entityPlatform) {
+      children.push({ kind: 'alert', key: `${kp}ent.other`, depth: 1, level: 'info',
+        text: `${t.entity} no es de LG webOS ni de SamsungTV Smart: puede que no responda a los botones de la tarjeta.` });
+    }
 
     children.push(...assignmentNodes(config, ['tvs', i, 'overrides', 'palette'], `${kp}pal`, 1, 'Paleta de esta TV'));
 
@@ -364,8 +383,8 @@ function buildEditorView(rawConfig, ctx = {}) {
       const c = isPlainObject(t.companion) ? t.companion : {};
       children.push({ kind: 'form', key: `${kp}rk.f`, depth: 1, path: ['tvs', i, 'companion'],
         schema: [{ name: '', type: 'grid', schema: [
-          { name: 'media_entity', label: 'media_player del Roku', selector: { entity: { filter: { domain: 'media_player' } } } },
-          { name: 'remote_entity', label: 'remote del Roku', selector: { entity: { filter: { domain: 'remote' } } } },
+          { name: 'media_entity', label: 'media_player del Roku', selector: { entity: { filter: { domain: 'media_player', integration: PLATFORMS.roku.integration } } } },
+          { name: 'remote_entity', label: 'remote del Roku', selector: { entity: { filter: { domain: 'remote', integration: PLATFORMS.roku.integration } } } },
         ] }],
         data: { media_entity: c.media_entity ?? c.entity ?? '', remote_entity: c.remote_entity ?? c.remote ?? '' } });
       children.push(...assignmentNodes(config, ['tvs', i, 'companion', 'palette'], `${kp}rk.pal`, 1, 'Paleta del modo Roku'));
@@ -395,9 +414,11 @@ function buildEditorView(rawConfig, ctx = {}) {
     tvNodes.push(...fold(tvHead, children, { summary: tvSummary, open: i === 0 }));
   });
   const used = new Set(tvs.map((tv) => tv?.entity));
-  const suggestion = (ctx.mediaPlayers ?? []).find((id) => !used.has(id)) ?? '';
+  const suggestion = ctx.entities
+    ? findTvEntities(ctx.entities).find((c) => !used.has(c.entity)) ?? { entity: '', platform: 'lg' }
+    : { entity: (ctx.mediaPlayers ?? []).find((id) => !used.has(id)) ?? '', platform: 'lg' };
   tvNodes.push({ kind: 'buttons', key: 'tvs.add', depth: 0,
-    items: [{ label: '+ Agregar TV', op: { op: 'push', path: ['tvs'], value: { name: '', entity: suggestion, platform: 'lg' }, open: `tv${tvs.length}.h` } }] });
+    items: [{ label: '+ Agregar TV', op: { op: 'push', path: ['tvs'], value: { name: '', entity: suggestion.entity, platform: suggestion.platform }, open: `tv${tvs.length}.h` } }] });
   nodes.push(...fold(tvsHead, tvNodes, { summary: plural(tvs.length, 'TV', 'TVs'), open: true }));
 
   nodes.push(...settingsNodes(config, [], '', 0, ctx, false));
