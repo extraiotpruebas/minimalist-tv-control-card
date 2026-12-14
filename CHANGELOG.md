@@ -48,6 +48,17 @@ visual guarda el formato nuevo v4. Ver [docs/ARCHITECTURE.md](docs/ARCHITECTURE.
   Chrome de escritorio siguen igual.
 
 ### Agregado
+- **Plataforma `lg_rs232`: LG por RS-232.** Para pantallas LG que se controlan por el
+  puerto serie con el servicio `lgtv-mqtt` y la integración `lgtv_mqtt`
+  ([LG-RS232-ESP-Control](https://github.com/ExtraIoT/LG-RS232-ESP-Control)). Las teclas
+  van por `remote.send_command` al `remote` del mismo dispositivo (la tarjeta lo encuentra
+  en el registro de entidades; también se puede indicar a mano), el silencio por
+  `media_player.volume_mute` según el estado, las entradas HDMI 1–3 por `select_source` y el
+  encendido por el `media_player`. Lo que el servicio no tiene (canales, colores, play,
+  commands, mensajes, texto) avisa "no soportado" sin llamar a HA. Las flechas no se repiten
+  al mantenerlas presionadas: cada tecla pasa por el puerto serie y el servicio las atiende
+  en fila, así que se encolarían. El editor la ofrece como marca y como filtro *LG por
+  RS-232*, y *General* también lista las entidades de `lgtv_mqtt`.
 - **Filtro de TVs por marca en el editor visual.** Cada TV tiene un campo **Mostrar**
   junto a "Entidad de la TV": *General* lista solo las TVs (integraciones `webostv` y
   `samsungtv_smart`), y *Samsung* o *LG* dejan solo esa marca. Bocinas, amplificadores,

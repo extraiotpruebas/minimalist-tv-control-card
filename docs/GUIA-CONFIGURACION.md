@@ -18,6 +18,7 @@ valida con la misma lógica de la tarjeta.
 |---|---|---|---|
 | LG webOS | **LG webOS TV** (`webostv`) | `media_player.*` | `lg` |
 | Samsung | **SamsungTV Smart** (`samsungtv_smart`, HACS). La integración oficial `samsungtv` no sirve: la tarjeta no puede mandarle las teclas y el editor lo avisa | `media_player.*` | `samsung` |
+| LG por RS-232 (p. ej. CreateBoard) | **lgtv_mqtt** (servicio `lgtv-mqtt`, repo LG-RS232-ESP-Control). Teclas: flechas, OK, atrás, salir, inicio, menú, info, entrada, volumen y silencio; entradas HDMI 1–3 (OPS y Android con `source`); sin commands, mensajes ni texto | `media_player.*` (el `remote.*` del mismo dispositivo se encuentra solo) | `lg_rs232` |
 | Roku conectado a una TV | **Roku** (`roku`) | `media_player.*` **y** `remote.*` del Roku | va en `companion` de la TV |
 | YouTube en la pantalla (opcional) | **Extra IOT YouTube TV** (`extraiot_youtube_tv`) o YouTube on TV | `media_player.*` de YouTube | se detecta solo o con `youtube_entity` |
 

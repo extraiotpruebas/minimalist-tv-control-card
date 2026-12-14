@@ -1,12 +1,12 @@
 import { LitElement, nothing, unsafeCSS } from 'lit';
 import { isHoldable } from '../actions/parse.js';
-import { CENTER_GUARD_MS, SOURCE_ATTEMPTS, StateWaiters, TIMING, describeNow, findYoutubeEntity, headerButtons, formatTime, nowPlaying, paletteTokens, playbackPosition, resolvePalette, resolveSourceName, routeAction, sourceMatches, storage, tvStatus } from './logic.js';
+import { CENTER_GUARD_MS, SOURCE_ATTEMPTS, powerOnFailedMessage, StateWaiters, TIMING, describeNow, findYoutubeEntity, headerButtons, formatTime, nowPlaying, paletteTokens, playbackPosition, resolvePalette, resolveSourceName, routeAction, sourceMatches, storage, tvStatus } from './logic.js';
 import { CARD_CSS } from './styles.js';
 import { cardTemplate } from './template.js';
 import { BOTTOM_BUTTONS, DIRECTIONS, MODE_ALIASES, SOURCES_BY_ID } from '../config/catalogs.js';
 import { normalizeConfig } from '../config/normalize.js';
 import { executeAction } from '../execute.js';
-import { UnsupportedActionError, findTvEntities, getPlatform } from '../platforms.js';
+import { UnsupportedActionError, findTvEntities, getPlatform, platformSupportsHold } from '../platforms.js';
 import { CARD_TAG, EDITOR_TAG } from '../tag.js';
 import { delay, has } from '../util.js';
 
@@ -418,7 +418,7 @@ class TvControlCard extends LitElement {
       if (this._centerPress.power) return;
     }
     const action = this._actionFor(el);
-    if (!isHoldable(action)) return;
+    if (!isHoldable(action) || !platformSupportsHold(this._route(action).platform)) return;
     this._suppressClick = { el, until: Infinity };
     this._startHold(el, action, e.pointerId);
   }
@@ -601,9 +601,7 @@ class TvControlCard extends LitElement {
     if (custom) return this._run(custom);
     try {
       if (!(await this._ensureOn(tv))) {
-        this._toast(tv.platform === 'lg'
-          ? 'La TV no confirmó el encendido. En LG, revisa que el encendido (Wake on LAN) esté configurado en HA.'
-          : 'La TV no confirmó el encendido.');
+        this._toast(powerOnFailedMessage(tv.platform));
       }
     } catch (err) {
       this._showError(err);

@@ -257,4 +257,13 @@ function headerButtons(header, { hidden = false, states = {} } = {}) {
   });
 }
 
-export { CENTER_GUARD_MS, headerButtons, SOURCE_ATTEMPTS, StateWaiters, TIMING, describeNow, findYoutubeEntity, formatTime, nowPlaying, paletteTokens, playbackPosition, resolvePalette, resolveSourceName, routeAction, sourceMatches, storage, tvStatus };
+const POWER_ON_HINTS = {
+  lg: 'La TV no confirmó el encendido. En LG, revisa que el encendido (Wake on LAN) esté configurado en HA.',
+  lg_rs232: 'La TV no confirmó el encendido. Revisa que el servicio lgtv-mqtt esté conectado a la TV y al broker MQTT.',
+};
+
+function powerOnFailedMessage(platform) {
+  return has(POWER_ON_HINTS, platform) ? POWER_ON_HINTS[platform] : 'La TV no confirmó el encendido.';
+}
+
+export { CENTER_GUARD_MS, powerOnFailedMessage, headerButtons, SOURCE_ATTEMPTS, StateWaiters, TIMING, describeNow, findYoutubeEntity, formatTime, nowPlaying, paletteTokens, playbackPosition, resolvePalette, resolveSourceName, routeAction, sourceMatches, storage, tvStatus };

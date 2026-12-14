@@ -367,7 +367,7 @@ function buildEditorView(rawConfig, ctx = {}) {
         text: `${t.entity} es un Roku. En esta tarjeta el Roku no va como TV: elige la TV donde está conectado y agrégalo con "+ Roku conectado".` });
     } else if (t.entity && ctx.entities?.[t.entity] && !entityPlatform) {
       children.push({ kind: 'alert', key: `${kp}ent.other`, depth: 1, level: 'info',
-        text: `${t.entity} no es de LG webOS ni de SamsungTV Smart: puede que no responda a los botones de la tarjeta.` });
+        text: `${t.entity} no es de LG webOS, SamsungTV Smart ni lgtv_mqtt (LG por RS-232): puede que no responda a los botones de la tarjeta.` });
     }
 
     children.push(...assignmentNodes(config, ['tvs', i, 'overrides', 'palette'], `${kp}pal`, 1, 'Paleta de esta TV'));

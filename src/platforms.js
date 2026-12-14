@@ -86,7 +86,47 @@ const PLATFORMS = {
       return hass.callService('roku', 'search', { entity_id: device.entity, keyword });
     },
   },
+
+  // LG por RS-232: el servicio lgtv-mqtt habla con la TV por el puerto serie y la integración
+  // lgtv_mqtt de HA crea un media_player y un remote en el mismo dispositivo
+  // (https://github.com/ExtraIoT/LG-RS232-ESP-Control). La tarjeta solo llama a esas entidades.
+  lg_rs232: {
+    id: 'lg_rs232',
+    label: 'LG por RS-232 (lgtv-mqtt)',
+    integration: 'lgtv_mqtt',
+    supportsCommands: false,
+    // Cada tecla pasa por el puerto serie (~9600 baud) y el servicio las atiende en fila: si la
+    // tarjeta repitiera una flecha cada 250 ms se encolarían y el cursor seguiría al soltar.
+    supportsHold: false,
+    sendCode(hass, device, code) {
+      if (code === LG_RS232_MUTE) {
+        // El servicio no tiene tecla de silencio: se alterna con el estado del media_player.
+        const muted = hass.states?.[device.entity]?.attributes?.is_volume_muted === true;
+        return hass.callService('media_player', 'volume_mute', { entity_id: device.entity, is_volume_muted: !muted });
+      }
+      const remote = device.remote || remoteOfTv(hass.entities, device.entity, this.integration);
+      if (!remote) {
+        return Promise.reject(new Error(`No encontré el remote de ${device.entity}: revisa que la integración lgtv_mqtt esté configurada.`));
+      }
+      return hass.callService('remote', 'send_command', { entity_id: remote, command: code });
+    },
+    selectInput(hass, device, input) {
+      const source = INPUTS[input]?.lg_rs232;
+      if (!source) return Promise.reject(new UnsupportedActionError(this.id, `entrada "${input}"`));
+      return this.selectSource(hass, device, source);
+    },
+  },
 };
+
+const LG_RS232_MUTE = 'mute';
+
+// El remote que la misma integración creó en el dispositivo de la TV (registro de entidades de HA).
+function remoteOfTv(entities, entityId, integration) {
+  const deviceId = entities?.[entityId]?.device_id;
+  if (!deviceId) return null;
+  return Object.values(entities).find((e) => e?.device_id === deviceId && e.platform === integration
+    && typeof e.entity_id === 'string' && e.entity_id.startsWith('remote.'))?.entity_id ?? null;
+}
 
 const PLATFORM_DEFAULTS = {
   selectSource(hass, device, source) {
@@ -131,7 +171,11 @@ function getPlatform(id) {
   return has(PLATFORMS, id) ? PLATFORMS[id] : null;
 }
 
-const TV_PLATFORM_IDS = ['lg', 'samsung'];
+const TV_PLATFORM_IDS = ['lg', 'samsung', 'lg_rs232'];
+
+function platformSupportsHold(id) {
+  return getPlatform(id)?.supportsHold !== false;
+}
 
 function platformFromIntegration(integration) {
   if (!integration) return null;
@@ -150,4 +194,4 @@ function findTvEntities(entities, platforms = TV_PLATFORM_IDS) {
     .sort((a, b) => a.entity.localeCompare(b.entity));
 }
 
-export { PLATFORMS, TV_PLATFORM_IDS, UnsupportedActionError, findTvEntities, getPlatform, platformFromIntegration, platformOfEntity };
+export { PLATFORMS, TV_PLATFORM_IDS, UnsupportedActionError, findTvEntities, getPlatform, platformFromIntegration, platformOfEntity, platformSupportsHold };

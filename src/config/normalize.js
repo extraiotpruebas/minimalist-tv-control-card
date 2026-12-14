@@ -5,6 +5,8 @@ import { deepFreeze, firstDefined, has } from '../util.js';
 
 function normalizePlatform(value, warnings) {
   const v = String(value || '').toLowerCase();
+  // Antes que "lg": "lg_rs232" también contiene "lg" y no es una LG webOS.
+  if (/rs-?232|lgtv_mqtt/.test(v)) return 'lg_rs232';
   if (v.includes('samsung')) return 'samsung';
   if (v.includes('roku')) return 'roku';
   if (v && !v.includes('lg') && warnings) warnings.push(`Tipo de TV desconocido "${value}"; se usará LG.`);

@@ -837,6 +837,23 @@ for (let d = 0; d <= 9; d++) KEYS[`digit_${d}`] = {
 	samsung: `KEY_${d}`,
 	roku: null
 };
+var LG_RS232_CODES = {
+	up: "up",
+	down: "down",
+	left: "left",
+	right: "right",
+	enter: "ok",
+	back: "back",
+	exit: "exit",
+	home: "home",
+	menu: "menu",
+	info: "info",
+	input_menu: "input",
+	vol_up: "vol_up",
+	vol_down: "vol_down",
+	mute: "mute"
+};
+for (const [key, def] of Object.entries(KEYS)) def.lg_rs232 = LG_RS232_CODES[key] ?? null;
 var HOLDABLE_KEYS = /* @__PURE__ */ new Set([
 	"up",
 	"down",
@@ -866,19 +883,22 @@ var INPUTS = {
 		label: "HDMI 1",
 		icon: "mdi:numeric-1-box-multiple-outline",
 		lg: { inputId: "HDMI_1" },
-		samsung: "ST_HDMI1"
+		samsung: "ST_HDMI1",
+		lg_rs232: "HDMI 1"
 	},
 	hdmi2: {
 		label: "HDMI 2",
 		icon: "mdi:numeric-2-box-multiple-outline",
 		lg: { inputId: "HDMI_2" },
-		samsung: "ST_HDMI2"
+		samsung: "ST_HDMI2",
+		lg_rs232: "HDMI 2"
 	},
 	hdmi3: {
 		label: "HDMI 3",
 		icon: "mdi:numeric-3-box-multiple-outline",
 		lg: { inputId: "HDMI_3" },
-		samsung: "ST_HDMI3"
+		samsung: "ST_HDMI3",
+		lg_rs232: "HDMI 3"
 	},
 	hdmi4: {
 		label: "HDMI 4",
@@ -1669,6 +1689,13 @@ function headerButtons(header, { hidden = false, states = {} } = {}) {
 			color: shown && state === "on" ? ownColor : null
 		};
 	});
+}
+var POWER_ON_HINTS = {
+	lg: "La TV no confirmó el encendido. En LG, revisa que el encendido (Wake on LAN) esté configurado en HA.",
+	lg_rs232: "La TV no confirmó el encendido. Revisa que el servicio lgtv-mqtt esté conectado a la TV y al broker MQTT."
+};
+function powerOnFailedMessage(platform) {
+	return has(POWER_ON_HINTS, platform) ? POWER_ON_HINTS[platform] : "La TV no confirmó el encendido.";
 }
 // src/card/styles.js
 var CARD_CSS = `
@@ -2478,6 +2505,7 @@ function contrastRatio(a, b) {
 // src/config/normalize.js
 function normalizePlatform(value, warnings) {
 	const v = String(value || "").toLowerCase();
+	if (/rs-?232|lgtv_mqtt/.test(v)) return "lg_rs232";
 	if (v.includes("samsung")) return "samsung";
 	if (v.includes("roku")) return "roku";
 	if (v && !v.includes("lg") && warnings) warnings.push(`Tipo de TV desconocido "${value}"; se usará LG.`);
@@ -2917,8 +2945,41 @@ var PLATFORMS = {
 				keyword
 			});
 		}
+	},
+	lg_rs232: {
+		id: "lg_rs232",
+		label: "LG por RS-232 (lgtv-mqtt)",
+		integration: "lgtv_mqtt",
+		supportsCommands: false,
+		supportsHold: false,
+		sendCode(hass, device, code) {
+			if (code === LG_RS232_MUTE) {
+				const muted = hass.states?.[device.entity]?.attributes?.is_volume_muted === true;
+				return hass.callService("media_player", "volume_mute", {
+					entity_id: device.entity,
+					is_volume_muted: !muted
+				});
+			}
+			const remote = device.remote || remoteOfTv(hass.entities, device.entity, this.integration);
+			if (!remote) return Promise.reject(/* @__PURE__ */ new Error(`No encontré el remote de ${device.entity}: revisa que la integración lgtv_mqtt esté configurada.`));
+			return hass.callService("remote", "send_command", {
+				entity_id: remote,
+				command: code
+			});
+		},
+		selectInput(hass, device, input) {
+			const source = INPUTS[input]?.lg_rs232;
+			if (!source) return Promise.reject(new UnsupportedActionError(this.id, `entrada "${input}"`));
+			return this.selectSource(hass, device, source);
+		}
 	}
 };
+var LG_RS232_MUTE = "mute";
+function remoteOfTv(entities, entityId, integration) {
+	const deviceId = entities?.[entityId]?.device_id;
+	if (!deviceId) return null;
+	return Object.values(entities).find((e) => e?.device_id === deviceId && e.platform === integration && typeof e.entity_id === "string" && e.entity_id.startsWith("remote."))?.entity_id ?? null;
+}
 var PLATFORM_DEFAULTS = {
 	selectSource(hass, device, source) {
 		return hass.callService("media_player", "select_source", {
@@ -2961,7 +3022,14 @@ for (const platform of Object.values(PLATFORMS)) Object.setPrototypeOf(platform,
 function getPlatform(id) {
 	return has(PLATFORMS, id) ? PLATFORMS[id] : null;
 }
-var TV_PLATFORM_IDS = ["lg", "samsung"];
+var TV_PLATFORM_IDS = [
+	"lg",
+	"samsung",
+	"lg_rs232"
+];
+function platformSupportsHold(id) {
+	return getPlatform(id)?.supportsHold !== false;
+}
 function platformFromIntegration(integration) {
 	if (!integration) return null;
 	return Object.values(PLATFORMS).find((p) => p.integration === integration)?.id ?? null;
@@ -3451,7 +3519,7 @@ var TvControlCard = class extends i$3 {
 			if (this._centerPress.power) return;
 		}
 		const action = this._actionFor(el);
-		if (!isHoldable(action)) return;
+		if (!isHoldable(action) || !platformSupportsHold(this._route(action).platform)) return;
 		this._suppressClick = {
 			el,
 			until: Infinity
@@ -3659,7 +3727,7 @@ var TvControlCard = class extends i$3 {
 		const custom = tv.settings.buttons.power.action;
 		if (custom) return this._run(custom);
 		try {
-			if (!await this._ensureOn(tv)) this._toast(tv.platform === "lg" ? "La TV no confirmó el encendido. En LG, revisa que el encendido (Wake on LAN) esté configurado en HA." : "La TV no confirmó el encendido.");
+			if (!await this._ensureOn(tv)) this._toast(powerOnFailedMessage(tv.platform));
 		} catch (err) {
 			this._showError(err);
 		}
@@ -3842,18 +3910,21 @@ var BRANDS = [
 	["lg", "LG"],
 	["samsung", "Samsung"],
 	["roku", "Roku"],
+	["lg_rs232", "LG RS-232"],
 	["default", "Otras marcas"]
 ];
 var PLATFORM_NAMES = {
 	lg: "LG",
 	samsung: "Samsung",
-	roku: "Roku"
+	roku: "Roku",
+	lg_rs232: "LG RS-232"
 };
 var KEY_OPTIONS = Object.entries(KEYS).map(([id, def]) => {
 	const brands = [
 		"lg",
 		"samsung",
-		"roku"
+		"roku",
+		"lg_rs232"
 	].filter((p) => def[p]).map((p) => PLATFORM_NAMES[p]);
 	return {
 		value: id,
@@ -3946,13 +4017,20 @@ var THEME_OPTIONS = [
 		label: "Automático (sigue a HA)"
 	}
 ];
-var TV_PLATFORM_OPTIONS = [{
-	value: "lg",
-	label: "LG (webOS)"
-}, {
-	value: "samsung",
-	label: "Samsung"
-}];
+var TV_PLATFORM_OPTIONS = [
+	{
+		value: "lg",
+		label: "LG (webOS)"
+	},
+	{
+		value: "samsung",
+		label: "Samsung"
+	},
+	{
+		value: "lg_rs232",
+		label: "LG por RS-232 (lgtv-mqtt)"
+	}
+];
 var DEVICE_FILTERS = {
 	general: {
 		label: "General (todas las TVs)",
@@ -3965,6 +4043,10 @@ var DEVICE_FILTERS = {
 	lg: {
 		label: "LG",
 		platforms: ["lg"]
+	},
+	lg_rs232: {
+		label: "LG por RS-232 (lgtv-mqtt)",
+		platforms: ["lg_rs232"]
 	},
 	todos: {
 		label: "Cualquier media_player (sin filtro)",
@@ -6112,7 +6194,7 @@ function buildEditorView(rawConfig, ctx = {}) {
 			key: `${kp}ent.other`,
 			depth: 1,
 			level: "info",
-			text: `${t.entity} no es de LG webOS ni de SamsungTV Smart: puede que no responda a los botones de la tarjeta.`
+			text: `${t.entity} no es de LG webOS, SamsungTV Smart ni lgtv_mqtt (LG por RS-232): puede que no responda a los botones de la tarjeta.`
 		});
 		children.push(...assignmentNodes(config, [
 			"tvs",
