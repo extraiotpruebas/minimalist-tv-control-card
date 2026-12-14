@@ -41,6 +41,15 @@ for (let d = 0; d <= 9; d++) {
   KEYS[`digit_${d}`] = { label: String(d), lg: String(d), samsung: `KEY_${d}`, roku: null };
 }
 
+// LG por RS-232 (servicio lgtv-mqtt): solo las teclas que tiene el servicio. "mute" no es una tecla
+// del servicio: la plataforma lo resuelve con media_player.volume_mute.
+const LG_RS232_CODES = {
+  up: 'up', down: 'down', left: 'left', right: 'right', enter: 'ok', back: 'back', exit: 'exit',
+  home: 'home', menu: 'menu', info: 'info', input_menu: 'input', vol_up: 'vol_up', vol_down: 'vol_down',
+  mute: 'mute',
+};
+for (const [key, def] of Object.entries(KEYS)) def.lg_rs232 = LG_RS232_CODES[key] ?? null;
+
 const HOLDABLE_KEYS = new Set(['up', 'down', 'left', 'right']);
 
 const TV_ONLY_KEYS = new Set(['vol_up', 'vol_down', 'mute']);

@@ -22,11 +22,11 @@ const ACTION_UI_TYPES = {
 const ALL_ACTION_TYPES = ['key', 'input', 'source', 'script', 'service', 'command', 'toast', 'url', 'button', 'sequence', 'numpad', 'platform'];
 const STEP_ACTION_TYPES = ['key', 'button', 'command', 'toast', 'url', 'input', 'source', 'script', 'service'];
 const BRAND_ACTION_TYPES = ['key', 'input', 'source', 'script', 'service', 'command', 'toast', 'url', 'button', 'sequence'];
-const BRANDS = [['lg', 'LG'], ['samsung', 'Samsung'], ['roku', 'Roku'], ['default', 'Otras marcas']];
+const BRANDS = [['lg', 'LG'], ['samsung', 'Samsung'], ['roku', 'Roku'], ['lg_rs232', 'LG RS-232'], ['default', 'Otras marcas']];
 
-const PLATFORM_NAMES = { lg: 'LG', samsung: 'Samsung', roku: 'Roku' };
+const PLATFORM_NAMES = { lg: 'LG', samsung: 'Samsung', roku: 'Roku', lg_rs232: 'LG RS-232' };
 const KEY_OPTIONS = Object.entries(KEYS).map(([id, def]) => {
-  const brands = ['lg', 'samsung', 'roku'].filter((p) => def[p]).map((p) => PLATFORM_NAMES[p]);
+  const brands = ['lg', 'samsung', 'roku', 'lg_rs232'].filter((p) => def[p]).map((p) => PLATFORM_NAMES[p]);
   return { value: id, label: `${def.label} (${id}) · ${brands.join(', ') || 'ninguna'}` };
 });
 
@@ -57,12 +57,17 @@ const THEME_OPTIONS = [
   { value: 'light', label: 'Claro' },
   { value: 'auto', label: 'Automático (sigue a HA)' },
 ];
-const TV_PLATFORM_OPTIONS = [{ value: 'lg', label: 'LG (webOS)' }, { value: 'samsung', label: 'Samsung' }];
+const TV_PLATFORM_OPTIONS = [
+  { value: 'lg', label: 'LG (webOS)' },
+  { value: 'samsung', label: 'Samsung' },
+  { value: 'lg_rs232', label: 'LG por RS-232 (lgtv-mqtt)' },
+];
 
 const DEVICE_FILTERS = {
   general: { label: 'General (todas las TVs)', platforms: TV_PLATFORM_IDS },
   samsung: { label: 'Samsung', platforms: ['samsung'] },
   lg: { label: 'LG', platforms: ['lg'] },
+  lg_rs232: { label: 'LG por RS-232 (lgtv-mqtt)', platforms: ['lg_rs232'] },
   todos: { label: 'Cualquier media_player (sin filtro)', platforms: null },
 };
 const DEVICE_FILTER_OPTIONS = Object.entries(DEVICE_FILTERS).map(([value, f]) => ({ value, label: f.label }));

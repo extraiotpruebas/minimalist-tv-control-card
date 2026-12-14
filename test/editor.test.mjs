@@ -517,12 +517,13 @@ test('filtro de TVs: "Mostrar" arma el filtro por integración del selector de e
   assert.deepEqual(filterOf({ ...V4, tvs: [{ name: '', platform: 'lg' }] }, { entities: REGISTRY }), [
     { domain: 'media_player', integration: 'webostv' },
     { domain: 'media_player', integration: 'samsungtv_smart' },
-  ], 'TV nueva sin entidad → General: LG y Samsung; ni bocinas ni Rokus');
+    { domain: 'media_player', integration: 'lgtv_mqtt' },
+  ], 'TV nueva sin entidad → General: LG, Samsung y LG por RS-232; ni bocinas ni Rokus');
   assert.deepEqual(filterOf(SAMSUNG_CFG, { entities: REGISTRY, tvFilters: new Map([[0, 'samsung']]) }), [{ domain: 'media_player', integration: 'samsungtv_smart' }]);
   assert.deepEqual(filterOf(SAMSUNG_CFG, { entities: REGISTRY, tvFilters: new Map([[0, 'lg']]) }), [{ domain: 'media_player', integration: 'webostv' }]);
   assert.deepEqual(filterOf(SAMSUNG_CFG, { entities: REGISTRY, tvFilters: new Map([[0, 'todos']]) }), { domain: 'media_player' });
   const options = node(view(SAMSUNG_CFG, { entities: REGISTRY }), 'tv0.ent').schema[0].schema[0].selector.select.options.map((o) => o.value);
-  assert.deepEqual(options, ['general', 'samsung', 'lg', 'todos'], 'Roku no es opción de "Mostrar": su lista está en "+ Roku conectado"');
+  assert.deepEqual(options, ['general', 'samsung', 'lg', 'lg_rs232', 'todos'],'Roku no es opción de "Mostrar": su lista está en "+ Roku conectado"');
 });
 
 test('filtro de TVs: una TV ya configurada abre en su marca; algo desconocido abre sin filtro', () => {

@@ -42,6 +42,13 @@ tres estilos visuales, tema claro u oscuro y un editor visual.
   - **LG**: integración oficial [LG webOS TV](https://www.home-assistant.io/integrations/webostv/).
     Para encender la TV hace falta configurar el encendido (Wake on LAN) en la integración.
   - **Samsung**: integración [SamsungTV Smart](https://github.com/ollo69/ha-samsungtv-smart) (HACS).
+  - **LG por RS-232** (pantallas como la CreateBoard): servicio `lgtv-mqtt` e integración
+    `lgtv_mqtt` de [LG-RS232-ESP-Control](https://github.com/ExtraIoT/LG-RS232-ESP-Control),
+    que crean un `media_player` y un `remote` en el mismo dispositivo. En el YAML,
+    `platform: lg_rs232`; la tarjeta encuentra sola el `remote`. Solo tiene las teclas del
+    servicio (flechas, OK, atrás, salir, inicio, menú, info, entrada, volumen y silencio) y
+    las entradas HDMI 1–3 (OPS y Android con `source`); las flechas no se repiten al
+    mantenerlas presionadas.
   - **Roku** (opcional): integración oficial [Roku](https://www.home-assistant.io/integrations/roku/),
     que crea un `media_player` y un `remote`.
 - [Custom Brand Icons](https://github.com/elax46/custom-brand-icons) para los íconos
